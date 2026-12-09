@@ -1,0 +1,42 @@
+From 1b881a1ed6ce584d416fc36e11b181d4cbc1a2e2 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:22:36 +0000
+Subject: [PATCH] BpfNetMaps: keep system_server up when lpm_trie maps cannot
+ be iterated on pre-4.16 kernels
+
+LPM_TRIE get_next_key needs kernel 4.16+; on older kernels clear() of the 25Q2 local_net_access and local_net_blocked_uid maps fails with ENOTSUPP and the IllegalStateException thrown from initBpfMaps takes system_server down. Log and continue instead, consistent with the other map init tolerance in this series.
+
+Ported from treble_restlessos personal Connectivity 0004, adapted to this tree: the uid_host_allowlist map and permission-map migration flag from that patch do not exist yet in this base.
+
+Change-Id: Iafd6b64e2bba079b3fb4b0f5bb0f08cd770b40de
+---
+ service/src/com/android/server/BpfNetMaps.java | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
+index 08105645c5..91707ce1c0 100644
+--- a/service/src/com/android/server/BpfNetMaps.java
++++ b/service/src/com/android/server/BpfNetMaps.java
+@@ -358,7 +358,8 @@ public class BpfNetMaps {
+             try {
+                 sLocalNetAccessMap.clear();
+             } catch (ErrnoException e) {
+-                throw new IllegalStateException("Failed to initialize local_net_access map", e);
++                // LPM_TRIE get_next_key needs 4.16+, older kernels return ENOTSUPP
++                Log.w(TAG, "Unable to clear local_net_access map: " + e);
+             }
+ 
+             if (sLocalNetBlockedUidMap == null) {
+@@ -367,8 +368,8 @@ public class BpfNetMaps {
+             try {
+                 sLocalNetBlockedUidMap.clear();
+             } catch (ErrnoException e) {
+-                throw new IllegalStateException("Failed to initialize local_net_blocked_uid map",
+-                        e);
++                // same LPM_TRIE get_next_key limitation as local_net_access
++                Log.w(TAG, "Unable to clear local_net_blocked_uid map: " + e);
+             }
+         }
+     }
+-- 
+2.43.0
