@@ -1,4 +1,4 @@
-From 31dad197b9be3f096a6d9ab4cfdbf6f945512a4f Mon Sep 17 00:00:00 2001
+From f88d00784ec5481c29196ec26d93fa4a189463b2 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 17:23:16 +0000
 Subject: [PATCH] Add MTK GED KPI support to fix broken Mediatek gpufreq
@@ -9,15 +9,15 @@ Ported from treble_restlessos trebledroid frameworks_native 0009 (PHH), adapted 
 
 Change-Id: I150fc390404d117432da7559bbefa7fa952b58f9
 ---
- libs/gui/Surface.cpp           | 202 +++++++++++++++++++++++++++++++++
+ libs/gui/Surface.cpp           | 209 +++++++++++++++++++++++++++++++++
  libs/gui/include/gui/Surface.h |   3 +
- 2 files changed, 205 insertions(+)
+ 2 files changed, 212 insertions(+)
 
 diff --git a/libs/gui/Surface.cpp b/libs/gui/Surface.cpp
-index cabc1773e0..6adae2d7db 100644
+index cabc1773e0..b4da763cd8 100644
 --- a/libs/gui/Surface.cpp
 +++ b/libs/gui/Surface.cpp
-@@ -26,6 +26,9 @@
+@@ -26,9 +26,14 @@
  #include <deque>
  #include <mutex>
  #include <thread>
@@ -27,16 +27,20 @@ index cabc1773e0..6adae2d7db 100644
  
  #include <inttypes.h>
  
-@@ -36,6 +39,8 @@
++#include <android-base/properties.h>
++
+ #ifndef NO_BINDER
+ #include <android/gui/DisplayStatInfo.h>
+ #include <gui/AidlUtil.h>
+@@ -36,6 +41,7 @@
  #include <gui/LayerState.h>
  #include <private/gui/ComposerService.h>
  #include <private/gui/ComposerServiceAIDL.h>
-+#include <android-base/properties.h>
 +#include <binder/IPCThreadState.h>
  #endif
  
  #include <android/native_window.h>
-@@ -104,6 +109,37 @@ bool isInterceptorRegistrationOp(int op) {
+@@ -104,6 +110,37 @@ bool isInterceptorRegistrationOp(int op) {
  
  } // namespace
  
@@ -74,7 +78,7 @@ index cabc1773e0..6adae2d7db 100644
  Surface::ProducerDeathListenerProxy::ProducerDeathListenerProxy(wp<SurfaceListener> surfaceListener)
        : mSurfaceListener(surfaceListener) {}
  
-@@ -175,6 +211,47 @@ Surface::Surface(const sp<IGraphicBufferProducer>& bufferProducer, bool controll
+@@ -175,6 +212,47 @@ Surface::Surface(const sp<IGraphicBufferProducer>& bufferProducer, bool controll
      mSwapIntervalZero = false;
      mMaxBufferCount = NUM_BUFFER_SLOTS;
      mSurfaceControlHandle = surfaceControlHandle;
@@ -122,7 +126,7 @@ index cabc1773e0..6adae2d7db 100644
  }
  
  Surface::~Surface() {
-@@ -754,6 +831,37 @@ int Surface::dequeueBuffer(sp<GraphicBuffer>* buffer, int* fenceFd) {
+@@ -754,6 +832,37 @@ int Surface::dequeueBuffer(sp<GraphicBuffer>* buffer, int* fenceFd) {
          }
      }
  
@@ -160,7 +164,7 @@ index cabc1773e0..6adae2d7db 100644
      if (fence->isValid()) {
          *fenceFd = fence->dup();
          if (*fenceFd == -1) {
-@@ -1323,6 +1431,61 @@ void Surface::onBufferQueuedLocked(int slot, sp<Fence> fence,
+@@ -1323,6 +1432,61 @@ void Surface::onBufferQueuedLocked(int slot, sp<Fence> fence,
  
      mQueueBufferCondition.broadcast();
  
@@ -222,18 +226,24 @@ index cabc1773e0..6adae2d7db 100644
      if (CC_UNLIKELY(atrace_is_tag_enabled(ATRACE_TAG_GRAPHICS))) {
          static gui::FenceMonitor gpuCompletionThread("GPU completion");
          gpuCompletionThread.queueFence(fence);
-@@ -2196,6 +2359,45 @@ int Surface::connect(int api, const sp<SurfaceListener>& listener, bool reportBu
+@@ -2196,6 +2360,51 @@ int Surface::connect(int api, const sp<SurfaceListener>& listener, bool reportBu
          SURF_LOGE_IF(idErr != NO_ERROR, "Unable to get ID from IGBP: %d", idErr);
          mIsConnected = true;
      }
 +    // For MTK GED KPI, we need to grab the Surface owner's PID
 +    // and also know whether that owner is surfaceflinger
 +    if (api == NATIVE_WINDOW_API_EGL && ged_fd >= 0) {
++#if !defined(NO_BINDER)
 +        IPCThreadState *ipc = IPCThreadState::selfOrNull();
 +        const sp<IBinder>& token = IInterface::asBinder(mGraphicBufferProducer);
 +        mPid =  (token != NULL && NULL != token->localBinder())
 +            ? getpid()
 +            : (ipc != nullptr)?ipc->getCallingPid():-1;
++#else
++        // Vendor (NO_BINDER) variant: the producer is local, so the owner is
++        // this process, and surfaceflinger uses the system variant.
++        mPid = getpid();
++#endif
 +
 +        // We've got caller PID. Now checking whether it is surfaceflinger
 +        char cmdline[128];
@@ -269,15 +279,15 @@ index cabc1773e0..6adae2d7db 100644
          mConnectedToCpu = true;
          // Clear the dirty region in case we're switching from a non-CPU API
 diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
-index 9a6e75c333..d7c51d7d77 100644
+index 9a6e75c333..e030439876 100644
 --- a/libs/gui/include/gui/Surface.h
 +++ b/libs/gui/include/gui/Surface.h
 @@ -761,6 +761,9 @@ protected:
      // Buffers that are successfully dequeued/attached and handed to clients
      std::unordered_set<int> mDequeuedSlots;
  
-+    pid_t mPid;
-+    bool mIsSurfaceFlinger;
++    pid_t mPid = -1;
++    bool mIsSurfaceFlinger = false;
 +
      // Indicates whether this surface holds the mouse cursor, and subsequently determines whether
      // the GRALLOC_USAGE_CURSOR usage flag should be set on the buffer created when this surface is
