@@ -59,36 +59,78 @@ def mark_unreached(patch_rel: str) -> None:
 
 
 def _patch_change_already_present(repo_dir: str, patch: Path) -> bool:
+    """True only if every hunk's post-image is present *in context*.
+
+    The previous check -- "all added lines occur somewhere in the file, or
+    all removed lines are absent" -- misclassified stale patches as already
+    applied whenever an added line happened to exist elsewhere in the file
+    (e.g. the same kernel_config string in another vintf matrix block), so
+    `git am` skipped them silently and the change was lost.
+
+    Instead, reconstruct each hunk's post-image (context + added lines, in
+    order) and require it as a contiguous run in the target file. That is
+    weaker than `git apply --reverse --check` (already tried by the caller:
+    it tolerates the removed lines being gone even if surrounding context
+    has since drifted elsewhere in the hunk), but far stronger than a
+    whole-file substring test. False negatives here just mean "needs
+    regeneration", which is the safe failure mode.
+    """
     try:
         text = patch.read_text()
     except OSError:
         return False
     current_file = None
-    added: dict[str, list[str]] = {}
-    removed: dict[str, list[str]] = {}
+    deleted: set[str] = set()
+    hunks: dict[str, list[list[str]]] = {}
+    current_hunk: list[str] | None = None
     for line in text.splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:]
-            added.setdefault(current_file, [])
-            removed.setdefault(current_file, [])
-        elif line.startswith("+") and not line.startswith("+++") and current_file:
-            added[current_file].append(line[1:])
-        elif line.startswith("-") and not line.startswith("--") and current_file:
-            removed[current_file].append(line[1:])
-    for filepath, added_lines in added.items():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            if len(parts) >= 3 and parts[2].startswith("a/"):
+                current_file = parts[2][2:]
+            current_hunk = None
+            continue
+        if line.startswith("+++ "):
+            target = line[4:].strip()
+            if target == "/dev/null" and current_file is not None:
+                deleted.add(current_file)
+                hunks.pop(current_file, None)
+                current_file = None
+                current_hunk = None
+            elif target.startswith("b/"):
+                current_file = target[2:]
+                hunks.setdefault(current_file, [])
+                current_hunk = None
+            continue
+        if current_file is None:
+            continue
+        if line.startswith("@@"):
+            current_hunk = []
+            hunks[current_file].append(current_hunk)
+        elif current_hunk is not None and line.startswith(" "):
+            current_hunk.append(line[1:])
+        elif current_hunk is not None and line.startswith("+"):
+            current_hunk.append(line[1:])
+        elif line.startswith("\\"):
+            continue
+    for filepath, file_hunks in hunks.items():
         target = Path(repo_dir) / filepath
+        if filepath in deleted:
+            if target.exists():
+                return False
+            continue
         if not target.exists():
             return False
         try:
-            content = target.read_text()
+            content_lines = target.read_text().splitlines()
         except OSError:
             return False
-        if all(line in content for line in added_lines):
-            continue
-        removed_lines = removed.get(filepath, [])
-        if removed_lines and all(line not in content for line in removed_lines):
-            continue
-        return False
+        for hunk in file_hunks:
+            if not hunk:
+                continue
+            width = len(hunk)
+            if not any(content_lines[i : i + width] == hunk for i in range(len(content_lines) - width + 1)):
+                return False
     return True
 
 

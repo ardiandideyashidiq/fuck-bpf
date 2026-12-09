@@ -2,6 +2,12 @@ import os
 import shutil
 import sys
 import tempfile
+from pathlib import Path
+
+# Allow `python3 scripts/validate.py ...` (as used by pre-commit): when run
+# as a plain script, sys.path[0] is this directory, not the repo root, so
+# the `scripts` package would not be importable.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts import MANIFEST_NAME, SCRIPT_DIR, reporting
 from scripts.git_helpers import git
@@ -14,7 +20,7 @@ def main() -> int:
         source_root = sys.argv[1]
 
     if not source_root:
-        reporting.print_line("[bold red]Usage:[/] scripts/validate-patches.py <synced-source-root>")
+        reporting.print_line("[bold red]Usage:[/] scripts/validate.py <synced-source-root>")
         return 1
 
     source_root = os.path.abspath(source_root)

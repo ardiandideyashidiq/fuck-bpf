@@ -22,6 +22,9 @@ def test_all_added_lines_present(tmp_path: Path) -> None:
 
 
 def test_removed_lines_all_absent(tmp_path: Path) -> None:
+    # Removed line gone is not enough: the added line must be present too.
+    # (The old whole-file heuristic returned True here and silently dropped
+    # patches whose new content was never applied.)
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "foo.cpp").write_text("superseded line\n")
@@ -29,7 +32,7 @@ def test_removed_lines_all_absent(tmp_path: Path) -> None:
         tmp_path / "0001.patch",
         "diff --git a/foo.cpp b/foo.cpp\n--- a/foo.cpp\n+++ b/foo.cpp\n@@ -1 +1 @@\n-old line\n+new line\n",
     )
-    assert _patch_change_already_present(str(repo), patch) is True
+    assert _patch_change_already_present(str(repo), patch) is False
 
 
 def test_removed_lines_still_present(tmp_path: Path) -> None:
@@ -76,6 +79,32 @@ def test_removed_lines_absent_but_added_also_missing_with_context(tmp_path: Path
     patch = _write_patch(
         tmp_path / "0001.patch",
         "diff --git a/foo.cpp b/foo.cpp\n--- a/foo.cpp\n+++ b/foo.cpp\n@@ -1 +1 @@\n-old line\n+new line\n",
+    )
+    assert _patch_change_already_present(str(repo), patch) is False
+
+
+def test_added_line_present_elsewhere_but_not_in_context(tmp_path: Path) -> None:
+    # Regression: the added line exists in the file, but in a different
+    # block than the hunk's context. Must not be classified already-present.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "foo.cpp").write_text("new line\nother block\ncontext a\ncontext b\n")
+    patch = _write_patch(
+        tmp_path / "0001.patch",
+        "diff --git a/foo.cpp b/foo.cpp\n--- a/foo.cpp\n+++ b/foo.cpp\n"
+        "@@ -3,2 +3,3 @@\n context a\n+new line\n context b\n",
+    )
+    assert _patch_change_already_present(str(repo), patch) is False
+
+
+def test_post_image_present_in_context(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "foo.cpp").write_text("before\ncontext a\nnew line\ncontext b\nafter\n")
+    patch = _write_patch(
+        tmp_path / "0001.patch",
+        "diff --git a/foo.cpp b/foo.cpp\n--- a/foo.cpp\n+++ b/foo.cpp\n"
+        "@@ -1,2 +1,3 @@\n context a\n+new line\n context b\n",
     )
     assert _patch_change_already_present(str(repo), patch) is True
 
