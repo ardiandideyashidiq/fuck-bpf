@@ -1,7 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e291491a71aa9146d526c9e9940530c4b9c90021 Mon Sep 17 00:00:00 2001
 From: Aryan Sinha <techyminati@outlook.com>
 Date: Wed, 27 May 2026 00:00:00 +0700
-Subject: [PATCH] kernel_configs: Remove BPF requirements from restored q/android-4.9
+Subject: [PATCH] kernel_configs: Remove BPF requirements from restored
+ q/android-4.9
 
 The q/android-4.9 restore patch brings back the old config files from
 upstream history. Keep that compatibility path usable on BPF-less legacy
@@ -42,4 +43,4 @@ index 136c2c2..f101d89 100644
  CONFIG_NET_EMATCH=y
  CONFIG_NET_EMATCH_U32=y
 -- 
-2.54.0
+2.43.0
