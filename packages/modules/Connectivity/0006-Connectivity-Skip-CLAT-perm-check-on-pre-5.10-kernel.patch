@@ -1,4 +1,4 @@
-From 8561482bf85b1f28239196af63fa1b26a36e1a1e Mon Sep 17 00:00:00 2001
+From 56840c1e4aec0eb89fca696701d915dba5d47f11 Mon Sep 17 00:00:00 2001
 From: Aryan Sinha <techyminati@outlook.com>
 Date: Sat, 21 Feb 2026 10:25:40 +0100
 Subject: [PATCH] Connectivity: Skip CLAT perm check on pre-5.10 kernels
@@ -25,7 +25,7 @@ successfully without full BPF/CLAT support.
  1 file changed, 27 insertions(+)
 
 diff --git a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
-index 70991ebad3..0c58fa5dc7 100644
+index 70991eb..0c58fa5 100644
 --- a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
 +++ b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
 @@ -26,8 +26,10 @@
@@ -80,4 +80,3 @@ index 70991ebad3..0c58fa5dc7 100644
  
 -- 
 2.43.0
-

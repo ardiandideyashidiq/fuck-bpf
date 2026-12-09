@@ -1,32 +1,32 @@
-From 3c4497eb27c962887c2f7a5b220d737041202918 Mon Sep 17 00:00:00 2001
+From 07f36fc56d9a0f4c1061ae519370b9f8d3312d89 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 29 Apr 2026 14:57:07 +0700
 Subject: [PATCH] Support non-working BPF maps on old BPF-less kernel
 
 ---
  bpf/headers/include/bpf/BpfMap.h              |  19 +++-
- bpf/loader/NetBpfLoad.cpp                     | 101 +++++++++---------
+ bpf/loader/NetBpfLoad.cpp                     | 106 +++++++++---------
  .../src/android/net/BpfNetMapsUtils.java      |   4 +
  .../android/net/NetworkStackBpfNetMaps.java   |   6 +-
  .../libs/libnetworkstats/BpfNetworkStats.cpp  |   1 +
- .../server/net/NetworkStatsService.java       |  29 ++---
- .../src/com/android/server/BpfNetMaps.java    |  20 +++-
- 7 files changed, 111 insertions(+), 69 deletions(-)
+ .../server/net/NetworkStatsService.java       |  29 +++--
+ .../src/com/android/server/BpfNetMaps.java    |  21 +++-
+ 7 files changed, 114 insertions(+), 72 deletions(-)
 
 diff --git a/bpf/headers/include/bpf/BpfMap.h b/bpf/headers/include/bpf/BpfMap.h
-index 8ef564dbf1..fb900e9231 100644
+index 00a6e76..5a437ae 100644
 --- a/bpf/headers/include/bpf/BpfMap.h
 +++ b/bpf/headers/include/bpf/BpfMap.h
-@@ -44,7 +44,7 @@ using std::function;
- #define BPFMAP_VERBOSE_ABORT
- #endif
+@@ -48,7 +48,7 @@ using base::ResultError;
+ using base::unique_fd;
+ using std::function;
  
 -[[noreturn]] __attribute__((__format__(__printf__, 2, 3))) static inline
 +__attribute__((__format__(__printf__, 2, 3))) static inline
  void Abort(int __unused error, const char* __unused fmt, ...) {
  #ifdef BPFMAP_VERBOSE_ABORT
      va_list va;
-@@ -58,8 +58,6 @@ void Abort(int __unused error, const char* __unused fmt, ...) {
+@@ -62,8 +62,6 @@ void Abort(int __unused error, const char* __unused fmt, ...) {
  
      va_end(va);
  #endif
@@ -35,7 +35,7 @@ index 8ef564dbf1..fb900e9231 100644
  }
  
  // We care about enabling SSO on 64-bit platforms
-@@ -125,9 +123,22 @@ class BpfMapRO {
+@@ -129,9 +127,22 @@ class BpfMapRO {
      }
  
    public:
@@ -60,10 +60,10 @@ index 8ef564dbf1..fb900e9231 100644
  
      Result<Key> getFirstKey() const {
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 238864798b..c1be6ec53e 100644
+index da146cd..8e8bb19 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -1580,6 +1580,7 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1515,6 +1515,7 @@ static int doLoad(char** argv, char * const envp[]) {
      const bool runningAsRoot = !getuid();  // true iff U QPR3 or V+
  
      const int first_api_level = GetIntProperty("ro.board.first_api_level", api_level_full / 100);
@@ -71,7 +71,7 @@ index 238864798b..c1be6ec53e 100644
  
      // last in U QPR2 beta1
      const bool has_platform_bpfloader_rc = exists("/system/etc/init/bpfloader.rc");
-@@ -1641,24 +1642,24 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1589,24 +1590,24 @@ static int doLoad(char** argv, char * const envp[]) {
      // see also: //system/netd/tests/kernel_test.cpp TestKernel64Bit
      if (isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
          ALOGE("Android V+ platform with 32 bit kernel version >= 5.16.0 is unsupported");
@@ -100,7 +100,7 @@ index 238864798b..c1be6ec53e 100644
      }
  
      if (isAtLeastV) {
-@@ -1726,10 +1727,10 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1658,10 +1659,10 @@ static int doLoad(char** argv, char * const envp[]) {
              ALOGW("[Arm KernelUpRev] 32-bit userspace unsupported on 6.2+ kernels.");
          } else if (isArm()) {
              ALOGE("[Arm] 64-bit userspace required on 6.2+ kernels (%d).", first_api_level);
@@ -113,7 +113,7 @@ index 238864798b..c1be6ec53e 100644
          }
      }
  
-@@ -1743,32 +1744,32 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1675,42 +1676,43 @@ static int doLoad(char** argv, char * const envp[]) {
      if (isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
          // due to previous check only reachable on Arm && (<=T kernel uprev || TV || Wear)
          ALOGE("64-bit userspace required on 6.13+ kernels.");
@@ -126,36 +126,61 @@ index 238864798b..c1be6ec53e 100644
          if (!f) {
              ALOGE("failure opening /system/etc/init/netbpfload.rc");
 -            return 15;
+-        }
+-        int y = -1, q = -1, a = -1, b = -1, c = -1;
+-        int v = fscanf(f, "# %d %d %d %d %d #", &y, &q, &a, &b, &c);
+-        fclose(f);
+-        // y = year, q = quarter, a = major sdk, b = minor sdk
+-        int abc = a * 100 + b * 10 + c * 2;
+-        if ((api_level_full & ~1) == abc) {  // bottom bit means unreleased, ignore it
+-            ALOGI("detected %d of 5: %dQ%d api:%d.%d.%d=%d", v, y, q, a, b, c, abc);
 +            failed = true;
+         } else {
+-            // it did not match, presumably we upgraded due to apex version
+-            int yy = y;
+-            int qq = q + 1;
+-            if (qq == 5) { qq = 1; yy++; };
+-            ALOGI("parsed %d of 5: %dQ%d -> %dQ%d api:%d.%d.%d=%d -> %d",
+-                  v, y, q, yy, qq, a, b, c, abc, api_level_full & ~1);
++            int y = -1, q = -1, a = -1, b = -1, c = -1;
++            int v = fscanf(f, "# %d %d %d %d %d #", &y, &q, &a, &b, &c);
++            fclose(f);
++            // y = year, q = quarter, a = major sdk, b = minor sdk
++            int abc = a * 100 + b * 10 + c * 2;
++            if ((api_level_full & ~1) == abc) {  // bottom bit means unreleased, ignore it
++                ALOGI("detected %d of 5: %dQ%d api:%d.%d.%d=%d", v, y, q, a, b, c, abc);
++            } else {
++                // it did not match, presumably we upgraded due to apex version
++                int yy = y;
++                int qq = q + 1;
++                if (qq == 5) { qq = 1; yy++; };
++                ALOGI("parsed %d of 5: %dQ%d -> %dQ%d api:%d.%d.%d=%d -> %d",
++                      v, y, q, yy, qq, a, b, c, abc, api_level_full & ~1);
++            }
++            if (v != 5) failed = true;
++            if (y < 2025 || y > 2099) failed = true;
++            if (q < 1 || q > 4) failed = true;
++            if (a < 36) failed = true;
++            if (b < 0 || b > 4) failed = true;
++            if (c < 0) failed = true;
          }
-         int y = -1, q = -1, a = -1, b = -1, c = -1;
-         int v = fscanf(f, "# %d %d %d %d %d #", &y, &q, &a, &b, &c);
-         ALOGI("detected %d of 5: %dQ%d api:%d.%d.%d", v, y, q, a, b, c);
-         fclose(f);
 -        if (v != 5) return 16;
 -        if (y < 2025 || y > 2099) return 17;
 -        if (q < 1 || q > 4) return 18;
 -        if (a < 36) return 19;
 -        if (b < 0 || b > 4) return 20;
 -        if (c < 0) return 21;
-+        if (v != 5) failed = true;
-+        if (y < 2025 || y > 2099) failed = true;
-+        if (q < 1 || q > 4) failed = true;
-+        if (a < 36) failed = true;
-+        if (b < 0 || b > 4) failed = true;
-+        if (c < 0) failed = true;
      }
  
      // Ensure we can determine the Android build type.
-     if (!isEng() && !isUser() && !isUserdebug()) {
-         ALOGE("Failed to determine the build type: got %s, want 'eng', 'user', or 'userdebug'",
-               getBuildType().c_str());
+     if (!isEng && !isUser && !isUserdebug) {
+         ALOGE("Failed to determine the build type.");
 -        return 22;
 +        failed = true;
      }
  
      if (runningAsRoot) {
-@@ -1778,8 +1779,9 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1720,8 +1722,9 @@ static int doLoad(char** argv, char * const envp[]) {
          // but we need 0 (enabled)
          // (this writeFile is known to fail on at least 4.19, but always defaults to 0 on
          // pre-5.13, on 5.13+ it depends on CONFIG_BPF_UNPRIV_DEFAULT_OFF)
@@ -167,18 +192,19 @@ index 238864798b..c1be6ec53e 100644
      }
  
      if (isAtLeastU) {
-@@ -1794,29 +1796,29 @@ static int doLoad(char** argv, char * const envp[]) {
-         //  kernel does not have CONFIG_BPF_JIT=y)
+@@ -1737,30 +1740,30 @@ static int doLoad(char** argv, char * const envp[]) {
          // BPF_JIT is required by R VINTF (which means 4.14/4.19/5.4 kernels),
          // but 4.14/4.19 were released with P & Q, and only 5.4 is new in R+.
--        if (!writeFile("/proc/sys/net/core/bpf_jit_enable", "1\n")) return 24;
-+        if (!writeFile("/proc/sys/net/core/bpf_jit_enable", "1\n")) failed = true;
+         if (!writeFile("/proc/sys/net/core/bpf_jit_enable", "1\n") &&
+-            android::bpf::isAtLeastKernelVersion(4, 14, 0)) return 24;
++            android::bpf::isAtLeastKernelVersion(4, 14, 0)) failed = true;
  
          // Enable JIT kallsyms export for privileged users only
          // (Note: this (open) will fail with ENOENT 'No such file or directory' if
          //  kernel does not have CONFIG_HAVE_EBPF_JIT=y)
--        if (!writeFile("/proc/sys/net/core/bpf_jit_kallsyms", "1\n")) return 25;
-+        if (!writeFile("/proc/sys/net/core/bpf_jit_kallsyms", "1\n")) failed = true;
+         if (!writeFile("/proc/sys/net/core/bpf_jit_kallsyms", "1\n") &&
+-            android::bpf::isAtLeastKernelVersion(4, 14, 0)) return 25;
++            android::bpf::isAtLeastKernelVersion(4, 14, 0)) failed = true;
      }
  
      // Create all the pin subdirectories
@@ -205,7 +231,7 @@ index 238864798b..c1be6ec53e 100644
      }
  
      if (runningAsRoot) {  // implies U QPR3+ and kernel 4.14+
-@@ -1825,13 +1827,13 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1769,13 +1772,13 @@ static int doLoad(char** argv, char * const envp[]) {
          uint32_t progId = bpfGetNextProgId(0);  // expect 0 with errno == ENOENT
          if (progId || errno != ENOENT) {
              ALOGE("bpfGetNextProgId(zero) returned %u (errno %d)", progId, errno);
@@ -221,7 +247,7 @@ index 238864798b..c1be6ec53e 100644
          }
      } else if (isAtLeastKernelVersion(4, 14)) {  // implies S through U QPR2
          // bpfGetNext{Prog,Map}Id require 4.14+
-@@ -1844,7 +1846,7 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1788,7 +1791,7 @@ static int doLoad(char** argv, char * const envp[]) {
              if (!next && errno == ENOENT) break;
              if (next <= mapId) {
                  ALOGE("bpfGetNextMapId(%u) returned %u errno %d", mapId, next, errno);
@@ -230,10 +256,10 @@ index 238864798b..c1be6ec53e 100644
              }
              mapId = next;
          }
-@@ -1857,27 +1859,26 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1801,13 +1804,13 @@ static int doLoad(char** argv, char * const envp[]) {
              // which causes bpfGetNextMapId to behave as bpfGetNextProgId,
              // and thus it should return 0 with errno == ENOENT.
-             ALOGE("bpfGetNextMapId(final %d) returned %d errno %d", mapId, next, errno);
+             ALOGE("bpfGetNextMapId(final %u) returned %u errno %d", mapId, next, errno);
 -            if (next || errno != ENOENT) return 35;
 -            if (isAtLeastT || isAtLeastKernelVersion(4, 20)) return 36;
 +            if (next || errno != ENOENT) failed = true;
@@ -248,8 +274,9 @@ index 238864798b..c1be6ec53e 100644
          }
      } else {  // implies S/T with 4.9 kernel
          // nothing we can do.
-     }
+@@ -1815,14 +1818,13 @@ static int doLoad(char** argv, char * const envp[]) {
  
+     auto start = steady_clock::now();
      // Load all ELF objects, create programs and maps, and pin them
 -    if (!loadAllObjects()) {
 +    if (!loadAllObjects() || failed) {
@@ -263,59 +290,33 @@ index 238864798b..c1be6ec53e 100644
 +        failed = true;
      }
  
-     {
-@@ -1888,33 +1889,35 @@ static int doLoad(char** argv, char * const envp[]) {
-         int value = 123;
-         if (writeToMapEntry(map, &one, &value, BPF_ANY)) {
-             ALOGE("Critical kernel bug - failure to write into index 1 of 2 element bpf map array.");
--            if (isAtLeastT) return 39;
-+            if (isAtLeastT) failed = true;
-         }
- 
-         const char* const kernel_bugs_map_path = "/sys/fs/bpf/tethering/map_kernel_bugs";
-         int ret = bpfFdPin(map, kernel_bugs_map_path);
-         if (ret) {
-             ALOGE("pin -> %d [%d:%s]", ret, errno, strerror(errno));
--            return 40;
+     auto end = steady_clock::now();
+@@ -1833,7 +1835,7 @@ static int doLoad(char** argv, char * const envp[]) {
+         if (writeToMapEntry(bpfKernelStatsMapFd, &key, &timeTaken, BPF_ANY)) {
+             ALOGE("Failed to write object load time to kernel stats map, err: [%d, %s]",
+                   errno, strerror(errno));
+-            return 39;
 +            failed = true;
          }
  
--        ret = chmod(kernel_bugs_map_path, 0440);
--        if (ret) {
--            ALOGE("chmod %s 0440 -> %d [%d:%s]", kernel_bugs_map_path,
--                  ret, errno, strerror(errno));
--            return 41;
--        }
-+        if (!ret) {
-+            ret = chmod(kernel_bugs_map_path, 0440);
-+            if (ret) {
-+                ALOGE("chmod %s 0440 -> %d [%d:%s]", kernel_bugs_map_path,
-+                      ret, errno, strerror(errno));
-+                failed = true;
-+            }
- 
--        ret = chown(kernel_bugs_map_path, AID_ROOT, AID_NETWORK_STACK);
--        if (ret) {
--            ALOGE("chown %s %d %d -> %d [%d:%s]", kernel_bugs_map_path, AID_ROOT,
--                  AID_NETWORK_STACK, ret, errno, strerror(errno));
--            return 42;
-+            ret = chown(kernel_bugs_map_path, AID_ROOT, AID_NETWORK_STACK);
-+            if (ret) {
-+                ALOGE("chown %s %d %d -> %d [%d:%s]", kernel_bugs_map_path, AID_ROOT,
-+                      AID_NETWORK_STACK, ret, errno, strerror(errno));
-+                failed = true;
-+            }
+         uint32_t value = 123;
+@@ -1841,12 +1843,12 @@ static int doLoad(char** argv, char * const envp[]) {
+         if (writeToMapEntry(bpfKernelStatsMapFd, &key, &value, BPF_ANY)) {
+             ALOGE("Critical kernel bug - failure to write into index 1 of 2 element bpf map array."
+                   "[%d, %s]", errno, strerror(errno));
+-            if (isAtLeastT) return 40;
++            if (isAtLeastT) failed = true;
          }
      }
  
      // leave a flag that we're done
--    if (!createDir("/sys/fs/bpf/netd_shared/mainline_done")) return 43;
+-    if (!createDir("/sys/fs/bpf/netd_shared/mainline_done")) return 41;
 +    if (!createDir("/sys/fs/bpf/netd_shared/mainline_done")) failed = true;
  
      // platform bpfloader will only succeed when run as root
      if (!runningAsRoot) {
 diff --git a/framework/src/android/net/BpfNetMapsUtils.java b/framework/src/android/net/BpfNetMapsUtils.java
-index 1760fa7ec2..da2463473f 100644
+index 1760fa7..da24634 100644
 --- a/framework/src/android/net/BpfNetMapsUtils.java
 +++ b/framework/src/android/net/BpfNetMapsUtils.java
 @@ -212,6 +212,7 @@ public class BpfNetMapsUtils {
@@ -351,7 +352,7 @@ index 1760fa7ec2..da2463473f 100644
          try {
              return dataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY).val == DATA_SAVER_ENABLED;
 diff --git a/framework/src/android/net/NetworkStackBpfNetMaps.java b/framework/src/android/net/NetworkStackBpfNetMaps.java
-index b7c4e34fad..750490ad24 100644
+index b7c4e34..750490a 100644
 --- a/framework/src/android/net/NetworkStackBpfNetMaps.java
 +++ b/framework/src/android/net/NetworkStackBpfNetMaps.java
 @@ -97,7 +97,7 @@ public class NetworkStackBpfNetMaps {
@@ -382,10 +383,10 @@ index b7c4e34fad..750490ad24 100644
          }
      }
 diff --git a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp b/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
-index ae8dbbe321..71c3dbdf19 100644
+index e2b6e1e..3e6b199 100644
 --- a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
 +++ b/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
-@@ -255,6 +255,7 @@ int parseBpfNetworkStatsDetail(std::vector<stats_line>* lines) {
+@@ -256,6 +256,7 @@ int parseBpfNetworkStatsDetail(std::vector<stats_line>* lines) {
      static BpfMapRO<uint32_t, uint32_t> configurationMap(CONFIGURATION_MAP_PATH);
      static BpfMap<StatsKey, StatsValue> statsMapA(STATS_MAP_A_PATH);
      static BpfMap<StatsKey, StatsValue> statsMapB(STATS_MAP_B_PATH);
@@ -394,10 +395,10 @@ index ae8dbbe321..71c3dbdf19 100644
      if (!configuration.ok()) {
          ALOGE("Cannot read the old configuration from map: %s",
 diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
-index c82955f44f..8fd53c6e07 100644
+index 14809fb..77266a2 100644
 --- a/service-t/src/com/android/server/net/NetworkStatsService.java
 +++ b/service-t/src/com/android/server/net/NetworkStatsService.java
-@@ -453,12 +453,12 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -462,12 +462,12 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
       * mActiveUidCounterSet to avoid accessing kernel too frequently.
       */
      private SparseIntArray mActiveUidCounterSet = new SparseIntArray();
@@ -416,7 +417,7 @@ index c82955f44f..8fd53c6e07 100644
  
      /** Data layer operation counters for splicing into other structures. */
      private NetworkStats mUidOperations = new NetworkStats(0L, 10);
-@@ -676,12 +676,16 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -680,12 +680,16 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
                  mNetworkStatsSubscriptionsMonitor);
          mLocationPermissionChecker = mDeps.makeLocationPermissionChecker(mContext);
          mInterfaceMapHelper = mDeps.makeBpfInterfaceMapHelper();
@@ -439,7 +440,7 @@ index c82955f44f..8fd53c6e07 100644
          // To prevent any possible races, the flag is not allowed to change until rebooting.
          mSupportEventLogger = mDeps.supportEventLogger(mContext);
          mStoreTransportTypes =
-@@ -2764,6 +2768,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -2839,6 +2843,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
       * @param uid
       */
      private void deleteKernelTagData(int uid) {
@@ -448,23 +449,23 @@ index c82955f44f..8fd53c6e07 100644
              mCookieTagMap.forEach((key, value) -> {
                  // If SkDestroyListener deletes the socket tag while this code is running,
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 43454a8676..6c179d420f 100644
+index 3de12b0..575bd47 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
-@@ -444,7 +444,11 @@ public class BpfNetMaps {
+@@ -973,7 +973,11 @@ public class BpfNetMaps {
+     public BpfNetMaps(final Context context, final INetd netd, final Dependencies deps,
              @NonNull final  InterfaceTracker interfaceTracker) {
          Objects.requireNonNull(interfaceTracker);
-         if (SdkLevel.isAtLeastT()) {
--            ensureInitialized(context);
-+            try {
-+                ensureInitialized(context);
-+            } catch (Throwable t) {
-+                Log.e(TAG, "Failed to initialize BPF maps", t);
-+            }
-         }
+-        ensureInitialized(context, deps);
++        try {
++            ensureInitialized(context, deps);
++        } catch (Throwable t) {
++            Log.e(TAG, "Failed to initialize BPF maps", t);
++        }
          mNetd = netd;
          mDeps = deps;
-@@ -479,6 +483,7 @@ public class BpfNetMaps {
+         mInterfaceTracker = interfaceTracker;
+@@ -1010,6 +1014,7 @@ public class BpfNetMaps {
      }
  
      private void removeRule(final int uid, final long match, final String caller) {
@@ -472,7 +473,7 @@ index 43454a8676..6c179d420f 100644
          try {
              synchronized (sUidOwnerMap) {
                  final UidOwnerValue oldMatch = sUidOwnerMap.getValue(new S32(uid));
-@@ -510,6 +515,7 @@ public class BpfNetMaps {
+@@ -1041,6 +1046,7 @@ public class BpfNetMaps {
              throw new ServiceSpecificException(EINVAL,
                      "Non-interface match must have zero interface index");
          }
@@ -480,7 +481,7 @@ index 43454a8676..6c179d420f 100644
  
          try {
              synchronized (sUidOwnerMap) {
-@@ -551,6 +557,7 @@ public class BpfNetMaps {
+@@ -1082,6 +1088,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void setChildChain(final int childChain, final boolean enable) {
          throwIfPreT("setChildChain is not available on pre-T devices");
@@ -488,7 +489,7 @@ index 43454a8676..6c179d420f 100644
  
          final long match = getMatchByFirewallChain(childChain);
          try {
-@@ -600,6 +607,7 @@ public class BpfNetMaps {
+@@ -1131,6 +1138,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void replaceUidChain(final int chain, final int[] uids) {
          throwIfPreT("replaceUidChain is not available on pre-T devices");
@@ -496,7 +497,7 @@ index 43454a8676..6c179d420f 100644
  
          final long match;
          try {
-@@ -680,6 +688,7 @@ public class BpfNetMaps {
+@@ -1211,6 +1219,7 @@ public class BpfNetMaps {
      private Set<Integer> getUidsMatchEnabled(final int childChain) throws ErrnoException {
          final long match = getMatchByFirewallChain(childChain);
          Set<Integer> uids = new ArraySet<>();
@@ -504,7 +505,7 @@ index 43454a8676..6c179d420f 100644
          synchronized (sUidOwnerMap) {
              sUidOwnerMap.forEach((uid, val) -> {
                  if (val == null) {
-@@ -837,6 +846,7 @@ public class BpfNetMaps {
+@@ -1368,6 +1377,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void swapActiveStatsMap() {
          throwIfPreT("swapActiveStatsMap is not available on pre-T devices");
@@ -512,15 +513,16 @@ index 43454a8676..6c179d420f 100644
  
          try {
              synchronized (sCurrentStatsMapConfigLock) {
-@@ -877,6 +887,7 @@ public class BpfNetMaps {
-             mNetd.trafficSetNetPermForUids(permissions, uids);
+@@ -1433,6 +1443,8 @@ public class BpfNetMaps {
              return;
          }
-+        if (sUidPermissionMap == null) return;
  
++        if (sUidPermissionMap == null) return;
++
          // Remove the entry if package is uninstalled or uid has only INTERNET permission.
          if (permissions == TRAFFIC_PERMISSION_UNINSTALLED
-@@ -1093,6 +1104,7 @@ public class BpfNetMaps {
+                 || permissions == TRAFFIC_PERMISSION_INTERNET) {
+@@ -2102,6 +2114,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void setDataSaverEnabled(boolean enable) {
          throwIfPreT("setDataSaverEnabled is not available on pre-T devices");
@@ -528,7 +530,7 @@ index 43454a8676..6c179d420f 100644
  
          try {
              final short config = enable ? DATA_SAVER_ENABLED : DATA_SAVER_DISABLED;
-@@ -1112,6 +1124,7 @@ public class BpfNetMaps {
+@@ -2121,6 +2134,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void setIngressDiscardRule(final InetAddress address, final String iface) {
          throwIfPreT("setIngressDiscardRule is not available on pre-T devices");
@@ -536,7 +538,7 @@ index 43454a8676..6c179d420f 100644
          final int ifIndex = mDeps.getIfIndex(iface);
          if (ifIndex == 0) {
              Log.e(TAG, "Failed to get if index, skip setting ingress discard rule for " + address
-@@ -1135,6 +1148,7 @@ public class BpfNetMaps {
+@@ -2144,6 +2158,7 @@ public class BpfNetMaps {
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      public void removeIngressDiscardRule(final InetAddress address) {
          throwIfPreT("removeIngressDiscardRule is not available on pre-T devices");
@@ -544,7 +546,7 @@ index 43454a8676..6c179d420f 100644
          try {
              sIngressDiscardMap.deleteEntry(new IngressDiscardKey(address));
          } catch (ErrnoException e) {
-@@ -1197,6 +1211,7 @@ public class BpfNetMaps {
+@@ -2206,6 +2221,7 @@ public class BpfNetMaps {
  
      private <K extends Struct, V extends Struct> int getMapSize(IBpfMap<K, V> map)
              throws ErrnoException {
@@ -552,7 +554,7 @@ index 43454a8676..6c179d420f 100644
          // forEach could restart iteration from the beginning if there is a concurrent entry
          // deletion. netd and skDestroyListener could delete CookieTagMap entry concurrently.
          // So using Set to count the number of entry in the map.
-@@ -1249,6 +1264,7 @@ public class BpfNetMaps {
+@@ -2299,6 +2315,7 @@ public class BpfNetMaps {
  
      @RequiresApi(Build.VERSION_CODES.TIRAMISU)
      private void dumpOwnerMatchConfig(final IndentingPrintWriter pw) {
@@ -560,7 +562,7 @@ index 43454a8676..6c179d420f 100644
          try {
              final long match = sConfigurationMap.getValue(UID_RULES_CONFIGURATION_KEY).val;
              pw.println("current ownerMatch configuration: " + match + " " + matchToString(match));
-@@ -1258,6 +1274,7 @@ public class BpfNetMaps {
+@@ -2308,6 +2325,7 @@ public class BpfNetMaps {
      }
  
      private void dumpCurrentStatsMapConfig(final IndentingPrintWriter pw) {
@@ -568,7 +570,7 @@ index 43454a8676..6c179d420f 100644
          try {
              final long config = sConfigurationMap.getValue(CURRENT_STATS_MAP_CONFIGURATION_KEY).val;
              final String currentStatsMap =
-@@ -1269,6 +1286,7 @@ public class BpfNetMaps {
+@@ -2319,6 +2337,7 @@ public class BpfNetMaps {
      }
  
      private void dumpDataSaverConfig(final IndentingPrintWriter pw) {
@@ -578,4 +580,3 @@ index 43454a8676..6c179d420f 100644
              // Any non-zero value converted from short to boolean is true by convention.
 -- 
 2.43.0
-

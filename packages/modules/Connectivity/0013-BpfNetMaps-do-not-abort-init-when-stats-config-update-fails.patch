@@ -1,4 +1,4 @@
-From a8114ad8da01c89f64e3983f6ebad37184f1ffbe Mon Sep 17 00:00:00 2001
+From 22ce32aaffc9bc57f1915170e7a2732393d61aae Mon Sep 17 00:00:00 2001
 From: rdndds <rdndds@gmail.com>
 Date: Thu, 12 Nov 2026 18:05:53 +0700
 Subject: [PATCH] BpfNetMaps: do not abort init when stats config update fails
@@ -27,10 +27,10 @@ Change-Id: Ib246440d559b5a3d994b82ab223833e42aff6e1f
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 8f57ad7..ee57329 100644
+index 575bd47..05d7c11 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
-@@ -262,7 +262,7 @@ public class BpfNetMaps {
+@@ -630,7 +630,7 @@ public class BpfNetMaps {
              sConfigurationMap.updateEntry(CURRENT_STATS_MAP_CONFIGURATION_KEY,
                      new U32(STATS_SELECT_MAP_A));
          } catch (ErrnoException e) {
@@ -39,15 +39,15 @@ index 8f57ad7..ee57329 100644
          }
  
          if (sUidOwnerMap == null) {
-@@ -372,6 +372,9 @@ public class BpfNetMaps {
-             try {
-                 ensureInitialized(context);
-             } catch (Throwable t) {
-+                if (sUidOwnerMap == null) {
-+                    sConfigurationMap = null;
-+                }
-                 Log.e(TAG, "Failed to initialize BPF maps", t);
-             }
+@@ -976,6 +976,9 @@ public class BpfNetMaps {
+         try {
+             ensureInitialized(context, deps);
+         } catch (Throwable t) {
++            if (sUidOwnerMap == null) {
++                sConfigurationMap = null;
++            }
+             Log.e(TAG, "Failed to initialize BPF maps", t);
          }
+         mNetd = netd;
 -- 
-2.56.0
+2.43.0

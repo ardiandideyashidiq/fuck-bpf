@@ -1,4 +1,4 @@
-From 8ffcf4cbe25846ced992527131f3d2af513afff7 Mon Sep 17 00:00:00 2001
+From 3488a902ee1d1b1a736443ab6bde1ebf549aa4aa Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 29 Apr 2026 15:00:14 +0700
 Subject: [PATCH] BpfHandler: make query and wait failures non-fatal
@@ -8,10 +8,10 @@ Subject: [PATCH] BpfHandler: make query and wait failures non-fatal
  1 file changed, 43 insertions(+), 21 deletions(-)
 
 diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
-index f0c6aa9dd9..9019e89782 100644
+index 6f3d117..e7291e7 100644
 --- a/bpf/netd/BpfHandler.cpp
 +++ b/bpf/netd/BpfHandler.cpp
-@@ -151,32 +151,46 @@ static Status initPrograms(const char* cg2_path) {
+@@ -192,32 +192,46 @@ static Result<void> initPrograms(const char* cg2_path) {
  
          // This should trivially pass, since we just attached up above,
          // but BPF_PROG_QUERY is only implemented on 4.19+ kernels.
@@ -72,7 +72,7 @@ index f0c6aa9dd9..9019e89782 100644
          }
      }
  
-@@ -205,10 +219,9 @@ static inline void waitForNetProgsLoaded() {
+@@ -252,10 +266,9 @@ static inline void waitForNetProgsLoaded() {
          ALOGW("Waited %ds for init.svc.mdnsd_netbpfload=stopped, still waiting...", delay);
      }
      if (!mainlineNetBpfLoadDone()) {
@@ -86,7 +86,7 @@ index f0c6aa9dd9..9019e89782 100644
      }
      return;
  }
-@@ -232,7 +245,8 @@ static inline void waitForBpf() {
+@@ -279,7 +292,8 @@ static inline void waitForBpf() {
          // so waitForProgsLoaded() implies mainlineNetBpfLoadDone().
          if (!base::SetProperty("ctl.start", "mdnsd_netbpfload")) {
              ALOGE("Failed to set property ctl.start=mdnsd_netbpfload, see dmesg for reason.");
@@ -96,7 +96,7 @@ index f0c6aa9dd9..9019e89782 100644
          }
  
          ALOGI("Waiting for Networking BPF programs");
-@@ -287,9 +301,17 @@ static void mapLockTest(void) {
+@@ -453,9 +467,17 @@ static void mapLockTest(void) {
      const char * const m1 = BPF_NETD_PATH "map_netd_lock_array_test_map";
      const char * const m2 = BPF_NETD_PATH "map_netd_lock_hash_test_map";
  
@@ -117,4 +117,4 @@ index f0c6aa9dd9..9019e89782 100644
      unique_fd fd3(bpf::mapRetrieveRO(m2));          if (!fd3.ok()) abort();  // no lock taken
      unique_fd fd4(bpf::mapRetrieveRW(m2));          if ( fd4.ok()) abort();  // busy due to fd1
 -- 
-2.54.0
+2.43.0

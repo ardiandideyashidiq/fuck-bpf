@@ -1,4 +1,4 @@
-From 9c6411de7ff87c61d75670867869f6c7cdb1edc9 Mon Sep 17 00:00:00 2001
+From f8136938f4a0ef345c610fb9ce2be96e888075a7 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 16:54:30 +0000
 Subject: [PATCH] NetBpfLoad: do not bail out on pre-5.4 kernels under 25Q2
@@ -28,10 +28,10 @@ Change-Id: Ia9d1c83c9463d58f51d15800e6e68ab1fc391461
  2 files changed, 14 insertions(+), 9 deletions(-)
 
 diff --git a/bpf/headers/include/bpf/BpfUtils.h b/bpf/headers/include/bpf/BpfUtils.h
-index 2cf1d06350..0520a1e155 100644
+index 5ca52c6..268b990 100644
 --- a/bpf/headers/include/bpf/BpfUtils.h
 +++ b/bpf/headers/include/bpf/BpfUtils.h
-@@ -69,7 +69,10 @@ const bool isAtLeastS    = (api_level_full >= 3100);  // 31
+@@ -152,7 +152,10 @@ const bool isAtLeastS    = (api_level_full >= 3100);  // 31
  const bool isAtLeastT    = (api_level_full >= 3300);  // 33
  const bool isAtLeastU    = (api_level_full >= 3400);  // 34
  const bool isAtLeastV    = (api_level_full >= 3500);  // 35
@@ -41,15 +41,15 @@ index 2cf1d06350..0520a1e155 100644
 +// cannot be used here: it short-circuits to true against minSupportedKernelVer.
 +const bool isAtLeast25Q2 = (api_level_full >= 3600) && (kernelVersion() >= KVER(5, 4, 0));
  const bool isAtLeast25Q4 = (api_level_full >= 3610);  // 36.1
- const bool isAtLeast26Q1 = (api_level_full >= 3612);  // 36.1+
  const bool isAtLeast26Q2 = (api_level_full >= 3700);  // 37.0
+ const bool isAtLeast26Q3 = (api_level_full >= 3702);  // 37.0+
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index f7641f764d..822924b96e 100644
+index 0d2e488..a299764 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -1607,31 +1607,33 @@ static int doLoad(char** argv, char * const envp[]) {
- 
-     logTetheringApexVersion();
+@@ -1549,31 +1549,33 @@ static int doLoad(char** argv, char * const envp[]) {
+         return 2;
+     }
  
 +    // Kernel version requirements are relaxed to warnings: api_level_full
 +    // says nothing about the kernel actually running (e.g. Android 16 on a

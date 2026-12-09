@@ -1,4 +1,4 @@
-From ae55066e8612b25e01252c5ab7c9cbbf3707dfc0 Mon Sep 17 00:00:00 2001
+From fd49bddadbf5b8fb199201103885202f0ef02676 Mon Sep 17 00:00:00 2001
 From: rdndds <rdndds@gmail.com>
 Date: Sun, 15 Nov 2026 05:43:20 +0700
 Subject: [PATCH] net: gracefully fall back when eBPF firewall/maps are
@@ -19,7 +19,7 @@ Change-Id: I57be3858a7175d46a01b2e24b242dfc12ebbed51
  2 files changed, 39 insertions(+), 29 deletions(-)
 
 diff --git a/framework/src/android/net/BpfNetMapsUtils.java b/framework/src/android/net/BpfNetMapsUtils.java
-index da2463473f..253965fea3 100644
+index da24634..253965f 100644
 --- a/framework/src/android/net/BpfNetMapsUtils.java
 +++ b/framework/src/android/net/BpfNetMapsUtils.java
 @@ -69,8 +69,6 @@ import android.os.Build;
@@ -91,10 +91,10 @@ index da2463473f..253965fea3 100644
      }
  }
 diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
-index 8fd53c6e07..9edaadb27a 100644
+index 77266a2..6d81dd7 100644
 --- a/service-t/src/com/android/server/net/NetworkStatsService.java
 +++ b/service-t/src/com/android/server/net/NetworkStatsService.java
-@@ -702,6 +702,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -706,6 +706,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
                  mDeps.enabledBroadcastNetworkStatsUpdatedRateLimiting(mContext);
  
          mSkDestroyListener = mDeps.makeSkDestroyListener((message) -> {
@@ -103,7 +103,7 @@ index 8fd53c6e07..9edaadb27a 100644
              final StructInetDiagSockId sockId = message.inetDiagMsg.id;
              try {
                  mCookieTagMap.deleteEntry(new S64(sockId.cookie));
-@@ -868,7 +870,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -872,7 +874,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
              try {
                  return new BpfMap<>(UID_COUNTERSET_MAP_PATH, S32.class, U8.class);
              } catch (ErrnoException e) {
@@ -112,7 +112,7 @@ index 8fd53c6e07..9edaadb27a 100644
                  return null;
              }
          }
-@@ -879,7 +881,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -883,7 +885,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
                  return new BpfMap<>(COOKIE_TAG_MAP_PATH,
                          S64.class, CookieTagMapValue.class);
              } catch (ErrnoException e) {
@@ -121,7 +121,7 @@ index 8fd53c6e07..9edaadb27a 100644
                  return null;
              }
          }
-@@ -889,7 +891,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -893,7 +895,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
              try {
                  return new BpfMap<>(STATS_MAP_A_PATH, StatsMapKey.class, StatsMapValue.class);
              } catch (ErrnoException e) {
@@ -130,7 +130,7 @@ index 8fd53c6e07..9edaadb27a 100644
                  return null;
              }
          }
-@@ -899,7 +901,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -903,7 +905,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
              try {
                  return new BpfMap<>(STATS_MAP_B_PATH, StatsMapKey.class, StatsMapValue.class);
              } catch (ErrnoException e) {
@@ -139,7 +139,7 @@ index 8fd53c6e07..9edaadb27a 100644
                  return null;
              }
          }
-@@ -910,7 +912,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -914,7 +916,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
                  return new BpfMap<>(APP_UID_STATS_MAP_PATH,
                          S32.class, StatsMapValue.class);
              } catch (ErrnoException e) {
@@ -148,7 +148,7 @@ index 8fd53c6e07..9edaadb27a 100644
                  return null;
              }
          }
-@@ -920,7 +922,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -924,7 +926,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
              try {
                  return new BpfMap<>(IFACE_STATS_MAP_PATH, S32.class, StatsMapValue.class);
              } catch (ErrnoException e) {
@@ -158,7 +158,7 @@ index 8fd53c6e07..9edaadb27a 100644
              }
          }
  
-@@ -2748,6 +2751,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -2823,6 +2826,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
  
      private <K extends StatsMapKey, V extends StatsMapValue> void deleteStatsMapTagData(
              IBpfMap<K, V> statsMap, int uid) {
@@ -166,7 +166,7 @@ index 8fd53c6e07..9edaadb27a 100644
          try {
              statsMap.forEach((key, value) -> {
                  if (key.uid == uid) {
-@@ -2792,16 +2796,20 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+@@ -2867,16 +2871,20 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
          deleteStatsMapTagData(mStatsMapA, uid);
          deleteStatsMapTagData(mStatsMapB, uid);
  
@@ -197,4 +197,3 @@ index 8fd53c6e07..9edaadb27a 100644
  
 -- 
 2.43.0
-

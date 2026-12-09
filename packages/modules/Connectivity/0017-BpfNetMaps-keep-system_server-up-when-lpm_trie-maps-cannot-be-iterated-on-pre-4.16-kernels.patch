@@ -1,4 +1,4 @@
-From 1b881a1ed6ce584d416fc36e11b181d4cbc1a2e2 Mon Sep 17 00:00:00 2001
+From 99d13af70e8ee33ecbdf3c7591d920ad7606d3d6 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 17:22:36 +0000
 Subject: [PATCH] BpfNetMaps: keep system_server up when lpm_trie maps cannot
@@ -14,20 +14,20 @@ Change-Id: Iafd6b64e2bba079b3fb4b0f5bb0f08cd770b40de
  1 file changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 08105645c5..91707ce1c0 100644
+index 05d7c11..72e51a0 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
-@@ -358,7 +358,8 @@ public class BpfNetMaps {
-             try {
-                 sLocalNetAccessMap.clear();
-             } catch (ErrnoException e) {
--                throw new IllegalStateException("Failed to initialize local_net_access map", e);
-+                // LPM_TRIE get_next_key needs 4.16+, older kernels return ENOTSUPP
+@@ -676,7 +676,8 @@ public class BpfNetMaps {
+                 try {
+                     sLocalNetAccessMap.clear();
+                 } catch (ErrnoException e) {
+-                    throw new IllegalStateException("Failed to initialize local_net_access map", e);
++                    // LPM_TRIE get_next_key needs 4.16+, older kernels return ENOTSUPP
 +                Log.w(TAG, "Unable to clear local_net_access map: " + e);
+                 }
              }
  
-             if (sLocalNetBlockedUidMap == null) {
-@@ -367,8 +368,8 @@ public class BpfNetMaps {
+@@ -686,8 +687,8 @@ public class BpfNetMaps {
              try {
                  sLocalNetBlockedUidMap.clear();
              } catch (ErrnoException e) {
@@ -36,7 +36,7 @@ index 08105645c5..91707ce1c0 100644
 +                // same LPM_TRIE get_next_key limitation as local_net_access
 +                Log.w(TAG, "Unable to clear local_net_blocked_uid map: " + e);
              }
-         }
-     }
+ 
+             synchronized (sLocalNetAccessLock) {
 -- 
 2.43.0

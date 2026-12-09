@@ -1,4 +1,4 @@
-From 8eac18b94509ecabce362315f6c0162d1a6fca02 Mon Sep 17 00:00:00 2001
+From d44a67a44e9ea77c67a1ccbea898daf917e83d89 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 29 Apr 2026 15:00:29 +0700
 Subject: [PATCH] NetBpfLoad: treat non-optional program load failures as
@@ -9,10 +9,10 @@ Subject: [PATCH] NetBpfLoad: treat non-optional program load failures as
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 716e0c81b1..8e7a1925c9 100644
+index 8e8bb19..0d2e488 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -1135,7 +1135,9 @@ static int loadCodeSections(ElfObject& elfObj, vector<codeSection>& cs, const st
+@@ -1103,7 +1103,9 @@ static int loadCodeSections(const ElfObject& elfObj, vector<codeSection>& cs,
                            cs[i].prog_def->name());
                      continue;
                  }
@@ -24,4 +24,4 @@ index 716e0c81b1..8e7a1925c9 100644
          }
  
 -- 
-2.54.0
+2.43.0

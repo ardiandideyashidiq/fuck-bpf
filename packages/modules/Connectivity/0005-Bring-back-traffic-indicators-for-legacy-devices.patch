@@ -1,4 +1,4 @@
-From d7b1642749b0c743726656766f8fc8897884562f Mon Sep 17 00:00:00 2001
+From e4a6e80eb3e743ab5606dc1756cdec671c0a408b Mon Sep 17 00:00:00 2001
 From: koron393 <koron393@gmail.com>
 Date: Fri, 20 Jan 2023 05:41:13 +0900
 Subject: [PATCH 8/8] Bring back traffic indicators for legacy devices
@@ -16,7 +16,7 @@ Signed-off-by: koron393 <koron393@gmail.com>
  1 file changed, 96 insertions(+), 6 deletions(-)
 
 diff --git a/service-t/jni/com_android_server_net_NetworkStatsService.cpp b/service-t/jni/com_android_server_net_NetworkStatsService.cpp
-index a724f3fbe3..3a22826307 100644
+index a724f3f..3a22826 100644
 --- a/service-t/jni/com_android_server_net_NetworkStatsService.cpp
 +++ b/service-t/jni/com_android_server_net_NetworkStatsService.cpp
 @@ -49,6 +49,9 @@ static struct {
@@ -149,4 +149,4 @@ index a724f3fbe3..3a22826307 100644
  
  static void nativeInitNetworkTracing(JNIEnv* env, jclass clazz) {
 -- 
-2.54.0
+2.43.0
