@@ -1,4 +1,4 @@
-From ac9e4a259b9d8c813a0e3f56081cf45e853ba2a8 Mon Sep 17 00:00:00 2001
+From b7433cd8a738159898785c2f011d1191358004e8 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 17:22:51 +0000
 Subject: [PATCH] Stall GpuWork on kernels without gpu_work_period tracepoint
@@ -13,10 +13,10 @@ Change-Id: I7fec9d73f25fd130073329f97372557151fd8636
  1 file changed, 9 insertions(+)
 
 diff --git a/services/gpuservice/gpuwork/GpuWork.cpp b/services/gpuservice/gpuwork/GpuWork.cpp
-index ccd5f3690e..4badf8265e 100644
+index 08cf43c..b526811 100644
 --- a/services/gpuservice/gpuwork/GpuWork.cpp
 +++ b/services/gpuservice/gpuwork/GpuWork.cpp
-@@ -26,6 +26,7 @@
+@@ -27,6 +27,7 @@
  #include <libbpf.h>
  #include <log/log.h>
  #include <random>
@@ -24,7 +24,7 @@ index ccd5f3690e..4badf8265e 100644
  #include <stats_event.h>
  #include <statslog_gpustats.h>
  #include <unistd.h>
-@@ -120,6 +121,14 @@ void GpuWork::initialize() {
+@@ -144,6 +145,14 @@ void GpuWork::initialize() {
      // Workaround b/347947040 by allowing time for statsd / bpf setup.
      std::this_thread::sleep_for(std::chrono::seconds(30));
  

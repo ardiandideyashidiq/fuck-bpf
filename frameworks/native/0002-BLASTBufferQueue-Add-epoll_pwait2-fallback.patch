@@ -1,4 +1,4 @@
-From 47d662fcd1b6d30e68a0726ba4987da8a58e644d Mon Sep 17 00:00:00 2001
+From b5f74e5de63788624b44f7b2ff6e3c033f500df5 Mon Sep 17 00:00:00 2001
 From: Dmitrii <bankersenator@gmail.com>
 Date: Sun, 7 Dec 2025 20:12:58 +0000
 Subject: [PATCH] BLASTBufferQueue: Add epoll_pwait2 fallback for older kernels
@@ -13,15 +13,21 @@ release operations to fail.
 Test: Boot device with kernel < 5.11, verify no epoll errors
 
 Signed-off-by: Dmitrii <bankersenator@gmail.com>
+
+Regenerated against current AOSP: readBlocking() now takes an nsecs_t
+timeout, rounds it to milliseconds upstream, and calls epoll_wait()
+directly. Keep the upstream rounding, convert the result to a timespec,
+and pass it through epoll_wait_with_timeout() so kernels >= 5.11 get
+pwait2 and older kernels fall back on ENOSYS.
 ---
- libs/gui/BLASTBufferQueue.cpp | 23 +++++++++++++++++++++--
- 1 file changed, 21 insertions(+), 2 deletions(-)
+ libs/gui/BLASTBufferQueue.cpp | 36 ++++++++++++++++++++++++++++++-----
+ 1 file changed, 31 insertions(+), 5 deletions(-)
 
 diff --git a/libs/gui/BLASTBufferQueue.cpp b/libs/gui/BLASTBufferQueue.cpp
-index b2d49abba9..60e9e067ca 100644
+index 66c10aa..3b4dff6 100644
 --- a/libs/gui/BLASTBufferQueue.cpp
 +++ b/libs/gui/BLASTBufferQueue.cpp
-@@ -79,6 +79,25 @@ timespec timespecFromNanos(nsecs_t duration) {
+@@ -75,6 +75,25 @@ inline const char* boolToString(bool b) {
  
  } // namespace
  
@@ -47,14 +53,39 @@ index b2d49abba9..60e9e067ca 100644
  namespace android {
  
  // Macros to include adapter info in log messages
-@@ -1460,8 +1479,8 @@ status_t BufferReleaseReader::readBlocking(ReleaseCallbackId& outId, sp<Fence>&
+@@ -1512,10 +1531,10 @@ BufferReleaseReader::BufferReleaseReader(
+ 
+ status_t BufferReleaseReader::readBlocking(ReleaseCallbackId& outId, sp<Fence>& outFence,
+                                            uint32_t& outMaxAcquiredBufferCount, nsecs_t timeout) {
+-    // TODO(b/363290953) epoll_wait only has millisecond timeout precision. If timeout is less than
+-    // 1ms, then we round timeout up to 1ms. Otherwise, we round timeout to the nearest
+-    // millisecond. Once epoll_pwait2 can be used in libgui, we can specify timeout with nanosecond
+-    // precision.
++    // epoll_wait_with_timeout() uses epoll_pwait2 where available and falls back to
++    // epoll_wait on kernels < 5.11 (ENOSYS). Round to milliseconds as before so the
++    // fallback path behaves identically: sub-millisecond timeouts round up to 1ms,
++    // others to the nearest millisecond.
+     int timeoutMs = -1;
+     if (timeout == 0) {
+         timeoutMs = 0;
+@@ -1530,10 +1549,17 @@ status_t BufferReleaseReader::readBlocking(ReleaseCallbackId& outId, sp<Fence>&
+         }
+     }
+ 
++    timespec timeoutTs{};
++    if (timeoutMs >= 0) {
++        timeoutTs.tv_sec = timeoutMs / 1000;
++        timeoutTs.tv_nsec = (timeoutMs % 1000) * 1000000;
++    }
++
      epoll_event event{};
      int eventCount;
      do {
--        eventCount = epoll_pwait2(mEpollFd.get(), &event, 1 /*maxevents*/,
--                                  timespec ? &(*timespec) : nullptr, nullptr /*sigmask*/);
+-        eventCount = epoll_wait(mEpollFd.get(), &event, 1 /*maxevents*/, timeoutMs);
 +        eventCount = epoll_wait_with_timeout(mEpollFd.get(), &event, 1 /*maxevents*/,
-+                                             timespec ? &(*timespec) : nullptr);
++                                             timeoutMs >= 0 ? &timeoutTs : nullptr);
      } while (eventCount == -1 && errno == EINTR);
  
      if (eventCount == -1) {
+-- 
+2.43.0
