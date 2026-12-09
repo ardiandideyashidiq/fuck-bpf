@@ -1,4 +1,4 @@
-From 7f4630aa5b5359fb366bfa6a0a7cf724078532fe Mon Sep 17 00:00:00 2001
+From ae55066e8612b25e01252c5ab7c9cbbf3707dfc0 Mon Sep 17 00:00:00 2001
 From: rdndds <rdndds@gmail.com>
 Date: Sun, 15 Nov 2026 05:43:20 +0700
 Subject: [PATCH] net: gracefully fall back when eBPF firewall/maps are
@@ -14,12 +14,12 @@ which would fail the build under -Werror.
 
 Change-Id: I57be3858a7175d46a01b2e24b242dfc12ebbed51
 ---
- .../src/android/net/BpfNetMapsUtils.java      | 29 ++++++++-------
+ .../src/android/net/BpfNetMapsUtils.java      | 32 +++++++++--------
  .../server/net/NetworkStatsService.java       | 36 +++++++++++--------
- 2 files changed, 38 insertions(+), 27 deletions(-)
+ 2 files changed, 39 insertions(+), 29 deletions(-)
 
 diff --git a/framework/src/android/net/BpfNetMapsUtils.java b/framework/src/android/net/BpfNetMapsUtils.java
-index 9e81e50..ef8c930 100644
+index da2463473f..253965fea3 100644
 --- a/framework/src/android/net/BpfNetMapsUtils.java
 +++ b/framework/src/android/net/BpfNetMapsUtils.java
 @@ -69,8 +69,6 @@ import android.os.Build;
@@ -60,17 +60,20 @@ index 9e81e50..ef8c930 100644
          }
      }
  
-@@ -276,7 +276,8 @@ public class BpfNetMapsUtils {
+@@ -275,9 +275,9 @@ public class BpfNetMapsUtils {
+             uidRuleConfig = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY).val;
              final UidOwnerValue value = uidOwnerMap.getValue(new Struct.S32(uid));
              uidMatch = (value != null) ? value.rule : 0L;
-         } catch (Throwable e) {
--            android.util.Log.e("BpfNetMapsUtils", "Unable to get firewall chain status");
+-        } catch (ErrnoException e) {
+-            throw new ServiceSpecificException(e.errno,
+-                    "Unable to get firewall chain status: " + Os.strerror(e.errno));
++        } catch (Throwable e) {
 +            android.util.Log.w("BpfNetMapsUtils", "Firewall unavailable, ignoring BPF");
 +            return BLOCKED_REASON_NONE;
          }
          final long blockingMatches = (uidRuleConfig & ~uidMatch & sMaskDropIfUnset)
                  | (uidRuleConfig & uidMatch & sMaskDropIfSet);
-@@ -369,10 +370,12 @@ public class BpfNetMapsUtils {
+@@ -370,10 +370,12 @@ public class BpfNetMapsUtils {
          if (dataSaverEnabledMap == null) return false;
  
          try {
@@ -88,7 +91,7 @@ index 9e81e50..ef8c930 100644
      }
  }
 diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
-index d479f92..45b7ecf 100644
+index 8fd53c6e07..9edaadb27a 100644
 --- a/service-t/src/com/android/server/net/NetworkStatsService.java
 +++ b/service-t/src/com/android/server/net/NetworkStatsService.java
 @@ -702,6 +702,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
@@ -193,5 +196,5 @@ index d479f92..45b7ecf 100644
      }
  
 -- 
-2.56.0
+2.43.0
 
