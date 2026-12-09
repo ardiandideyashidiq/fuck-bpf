@@ -1,0 +1,74 @@
+From cf68cbb56a5d141f033508535e26b491d55314cf Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 16:54:46 +0000
+Subject: [PATCH] netbpfload: drop reboot_on_failure from the loader rc files
+
+BPF-less and broken-BPF legacy kernels make netbpfload fail, and the reboot_on_failure triggers turn that failure into a reboot loop at the boot logo (observed: Restarting system with command bpfloader-failed on a 4.19 kernel under Android 16). The connectivity module already tolerates missing BPF support at runtime, so a failed load should degrade instead of rebooting. Remove the triggers from netbpfload.rc and the SDK compatibility rc files, and renumber the debugging instructions in netbpfload.35rc accordingly.
+
+Change-Id: Iddbfa508c400a0b2640fd0091bd66ef4455534c9
+---
+ bpf/loader/netbpfload.31rc | 1 -
+ bpf/loader/netbpfload.33rc | 1 -
+ bpf/loader/netbpfload.35rc | 8 +++-----
+ bpf/loader/netbpfload.rc   | 1 -
+ 4 files changed, 3 insertions(+), 8 deletions(-)
+
+diff --git a/bpf/loader/netbpfload.31rc b/bpf/loader/netbpfload.31rc
+index bca7dc84d3..639b5a0d36 100644
+--- a/bpf/loader/netbpfload.31rc
++++ b/bpf/loader/netbpfload.31rc
+@@ -10,4 +10,3 @@ service mdnsd_netbpfload /apex/com.android.tethering/bin/netbpfload
+     user system
+     rlimit memlock 1073741824 1073741824
+     oneshot
+-    reboot_on_failure reboot,netbpfload-failed
+diff --git a/bpf/loader/netbpfload.33rc b/bpf/loader/netbpfload.33rc
+index eb937ddfa5..49df672d14 100644
+--- a/bpf/loader/netbpfload.33rc
++++ b/bpf/loader/netbpfload.33rc
+@@ -17,4 +17,3 @@ service mdnsd_netbpfload /apex/com.android.tethering/bin/netbpfload
+     file /dev/kmsg w
+     rlimit memlock 1073741824 1073741824
+     oneshot
+-    reboot_on_failure reboot,netbpfload-failed
+diff --git a/bpf/loader/netbpfload.35rc b/bpf/loader/netbpfload.35rc
+index a23bd60e10..6fdf91bbe3 100644
+--- a/bpf/loader/netbpfload.35rc
++++ b/bpf/loader/netbpfload.35rc
+@@ -49,21 +49,19 @@ service bpfloader /apex/com.android.tethering/bin/netbpfload
+     #    from the default (wembley: 64kB) to the maximum (1M) per log buffer.
+     #    Otherwise buffer will overflow before you manage to dump it and you'll get useless logs.
+     #
+-    # 2. comment out 'reboot_on_failure reboot,bpfloader-failed' below
+-    # 3. rebuild/reflash/reboot
+-    # 4. as the device is booting up capture bpfloader logs via:
++    # 2. rebuild/reflash/reboot
++    # 3. as the device is booting up capture bpfloader logs via:
+     #    adb logcat -s 'bpfloader:*' 'LibBpfLoader:*' 'NetBpfLoad:*' 'NetBpfLoader:*'
+     #
+     # something like:
+     #   $ adb reboot; sleep 1; adb wait-for-device; adb root; sleep 1; adb wait-for-device; adb logcat -s 'bpfloader:*' 'LibBpfLoader:*' 'NetBpfLoad:*' 'NetBpfLoader:*'
+     # will take care of capturing logs as early as possible
+     #
+-    # 5. look through the logs from the kernel's bpf verifier that bpfloader dumps out,
++    # 4. look through the logs from the kernel's bpf verifier that bpfloader dumps out,
+     #    it usually makes sense to search back from the end and find the particular
+     #    bpf verifier failure that caused bpfloader to terminate early with an error code.
+     #    This will probably be something along the lines of 'too many jumps' or
+     #    'cannot prove return value is 0 or 1' or 'unsupported / unknown operation / helper',
+     #    'invalid bpf_context access', etc.
+     #
+-    reboot_on_failure reboot,bpfloader-failed
+     override
+diff --git a/bpf/loader/netbpfload.rc b/bpf/loader/netbpfload.rc
+index 0430dfe48a..0a1a62b440 100644
+--- a/bpf/loader/netbpfload.rc
++++ b/bpf/loader/netbpfload.rc
+@@ -12,5 +12,4 @@
+ service bpfloader /system/bin/false
+     user root
+     oneshot
+-    reboot_on_failure reboot,netbpfload-missing
+     updatable
+-- 
+2.43.0
