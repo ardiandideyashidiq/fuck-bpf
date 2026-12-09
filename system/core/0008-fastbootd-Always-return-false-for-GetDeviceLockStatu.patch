@@ -1,4 +1,4 @@
-From 4aefa09e9f07d0cfe087743e21073298b72963a9 Mon Sep 17 00:00:00 2001
+From 59e6528d0415f8a6694c36a54434491bea36cfcf Mon Sep 17 00:00:00 2001
 From: Mashopy <eliasgheeraert@gmail.com>
 Date: Sat, 23 Aug 2025 07:15:29 +0200
 Subject: [PATCH] fastbootd: Always return false for GetDeviceLockStatus()
@@ -17,10 +17,10 @@ Signed-off-by: Shirayuki39 <lorddemecrius83@proton.me>
  2 files changed, 9 insertions(+)
 
 diff --git a/fastboot/Android.bp b/fastboot/Android.bp
-index 4d98987..7d12e90 100644
+index 2636743..842b765 100644
 --- a/fastboot/Android.bp
 +++ b/fastboot/Android.bp
-@@ -142,6 +142,11 @@ cc_binary {
+@@ -145,6 +145,11 @@ cc_binary {
  
      recovery: true,
  
@@ -33,7 +33,7 @@ index 4d98987..7d12e90 100644
          debuggable: {
              cppflags: ["-DFB_ENABLE_FETCH"],
 diff --git a/fastboot/device/utility.cpp b/fastboot/device/utility.cpp
-index d374305..3c5726d 100644
+index e12ee64..5975698 100644
 --- a/fastboot/device/utility.cpp
 +++ b/fastboot/device/utility.cpp
 @@ -195,7 +195,11 @@ std::vector<std::string> ListPartitions(FastbootDevice* device) {
@@ -43,11 +43,10 @@ index d374305..3c5726d 100644
 +#ifdef FASTBOOT_BYPASS_LOCK_STATE
 +    return false;
 +#else
-     return android::base::GetProperty("ro.boot.verifiedbootstate", "") == "green";
+     return android::base::GetProperty("ro.boot.verifiedbootstate", "") != "orange";
 +#endif
  }
  
  bool UpdateAllPartitionMetadata(FastbootDevice* device, const std::string& super_name,
 -- 
-2.56.0
-
+2.43.0

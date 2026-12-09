@@ -1,4 +1,4 @@
-From f2c33df42444f56f2a7501bd583f68a576d81975 Mon Sep 17 00:00:00 2001
+From e34c09b62c41ff67b25cd0be1320f9ccfd52abae Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Mon, 23 Nov 2026 19:53:39 +0300
 Subject: [PATCH] libprocessgroup: skip unmounted optional v2 controllers
@@ -18,10 +18,10 @@ JoinCgroup v2 warning to verbose when the controller is not usable.
  2 files changed, 36 insertions(+), 1 deletion(-)
 
 diff --git a/libprocessgroup/task_profiles.cpp b/libprocessgroup/task_profiles.cpp
-index d35322cfc..fc67a00a5 100644
+index 34ac0ad..dfa8d17 100644
 --- a/libprocessgroup/task_profiles.cpp
 +++ b/libprocessgroup/task_profiles.cpp
-@@ -988,10 +988,14 @@ bool TaskProfiles::Load(const CgroupMap& cg_map, const std::string& file_name) {
+@@ -1015,10 +1015,14 @@ bool TaskProfiles::Load(const CgroupMap& cg_map, const std::string& file_name) {
                  if (controller.HasValue()) {
                      if (controller.version() == 1) {
                          profile->Add(std::make_unique<SetCgroupAction>(controller, path));
@@ -38,10 +38,10 @@ index d35322cfc..fc67a00a5 100644
                  } else {
                      LOG(WARNING) << "JoinCgroup: controller " << controller_name << " is not found";
 diff --git a/libprocessgroup/util/util.cpp b/libprocessgroup/util/util.cpp
-index c772bc5e4..c95b159d1 100644
+index 3a25c4b..0e093a9 100644
 --- a/libprocessgroup/util/util.cpp
 +++ b/libprocessgroup/util/util.cpp
-@@ -232,13 +232,44 @@ bool ReadDescriptors(CgroupDescriptorMap* descriptors) {
+@@ -231,13 +231,44 @@ bool ReadDescriptors(CgroupDescriptorMap* descriptors) {
      return true;
  }
  

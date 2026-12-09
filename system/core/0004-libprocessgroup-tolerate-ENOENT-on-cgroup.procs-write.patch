@@ -1,4 +1,4 @@
-From 20ec665cb41d59c82c8d6cb879ba934f0c1cf172 Mon Sep 17 00:00:00 2001
+From 3df37dbc4b0462c810e861ef624d6baf61d7f87d Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Sun, 26 Apr 2026 16:30:27 +0100
 Subject: [PATCH] libprocessgroup: tolerate ENOENT on cgroup.procs write
@@ -19,10 +19,10 @@ failures non-fatal.
  1 file changed, 8 insertions(+)
 
 diff --git a/libprocessgroup/task_profiles.cpp b/libprocessgroup/task_profiles.cpp
-index 273074363..d35322cfc 100644
+index 9d9c871..34ac0ad 100644
 --- a/libprocessgroup/task_profiles.cpp
 +++ b/libprocessgroup/task_profiles.cpp
-@@ -322,6 +322,14 @@ bool SetCgroupAction::AddTidToCgroup(pid_t tid, int fd, ResourceCacheType cache_
+@@ -332,6 +332,14 @@ bool SetCgroupAction::AddTidToCgroup(pid_t tid, int fd, ResourceCacheType cache_
          return true;
      }
  
@@ -39,4 +39,3 @@ index 273074363..d35322cfc 100644
      if (errno == ENOSPC && !strcmp(controller_name, "cpuset")) {
 -- 
 2.43.0
-
