@@ -1,0 +1,35 @@
+From 4ce6b5d2f3e8bf9fccb431b4af8696d3423de985 Mon Sep 17 00:00:00 2001
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Wed, 14 Oct 2026 09:58:58 +0100
+Subject: [PATCH] lmkd: stay up without monitors on legacy kernels
+
+vendor kernels old enough to lack both the in-kernel lowmemorykiller
+interface and psi fail init_monitors, and the exit-on-failure path
+turns that into a five second restart loop for the entire boot. staying
+alive without pressure monitors keeps the control socket answering and
+the kernel oom handler as the last resort.
+
+Change-Id: I8afbd47596f44f9169d2412ffbdba8c0afdcac6d
+---
+ lmkd.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/lmkd.cpp b/lmkd.cpp
+index 00c6124..c2748df 100644
+--- a/lmkd.cpp
++++ b/lmkd.cpp
+@@ -3873,7 +3873,11 @@ static int init(void) {
+         // resource devices during boot up.
+         if (!delay_monitors_until_boot || property_get_bool("sys.boot_completed", false)) {
+             if (!init_monitors()) {
+-                return -1;
++                // [GSI] legacy vendor kernels can have neither the in-kernel
++                // lowmemorykiller interface nor psi (4.20+). exiting here makes
++                // init restart us in a tight loop for the whole boot; stay up
++                // and answer the control socket instead, degraded but alive.
++                ALOGE("Failed to initialize PSI monitors, continuing without them");
+             }
+         }
+         /* let the others know it does support reporting kills */
+-- 
+2.43.0
