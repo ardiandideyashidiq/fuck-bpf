@@ -1,0 +1,33 @@
+From 1a1d5737338a99391f89d1b0e24498bf9db97c36 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:23:51 +0000
+Subject: [PATCH] netd: make the strict mode iptables hooks non-fatal on legacy
+ kernels
+
+Legacy kernels may lack the NFLOG target needed by StrictController; cleartext detection is optional, so log the failure instead of letting it propagate. This base already discards the return value; check it and warn via gLog.error (netdutils Log has no warn level here).
+
+Ported from treble_restlessos personal system_netd 0005.
+
+Change-Id: I9aa7ffb33c6817a8ea10d138ad6bffbb556555c3
+---
+ server/Controllers.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/server/Controllers.cpp b/server/Controllers.cpp
+index 13538dd2..d84371ae 100644
+--- a/server/Controllers.cpp
++++ b/server/Controllers.cpp
+@@ -305,7 +305,10 @@ void Controllers::initIptablesRules() {
+     /*
+      * Add rules for detecting IPv6/IPv4 TCP/UDP connections with TLS/DTLS header
+      */
+-    strictCtrl.setupIptablesHooks();
++    // Legacy kernels may lack the NFLOG target; cleartext detection is optional.
++    if (strictCtrl.setupIptablesHooks()) {
++        gLog.error("Failed to set up StrictController hooks");
++    }
+     gLog.info("Setting up StrictController hooks: %" PRId64 "us", s.getTimeAndResetUs());
+ 
+     /*
+-- 
+2.43.0

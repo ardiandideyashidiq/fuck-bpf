@@ -1,0 +1,47 @@
+From 4e3d790dae269fd5c431109c732f477216526e21 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:24:07 +0000
+Subject: [PATCH] zygote: do not abort the native app zygote child when cgroup
+ setup fails on legacy kernels
+
+set_cpuset_policy and set_sched_policy were unwrapped in the native app zygote child; on legacy kernels without cpuset/sched policy support that panics and aborts specialization. Log the error and continue degraded instead.
+
+Ported from treble_restlessos personal system_zygote 0001, adapted to this base: cap_within_bound already returns bool here and there is no cgroup::create call in this function yet, so only the policy-setting unwraps are ported.
+
+Change-Id: I005b827172cf708547620fa722d4cf5dd3cf78a1
+---
+ zygote/src/species/android_native.rs | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/zygote/src/species/android_native.rs b/zygote/src/species/android_native.rs
+index 182d3f8..a4efb0c 100644
+--- a/zygote/src/species/android_native.rs
++++ b/zygote/src/species/android_native.rs
+@@ -230,14 +230,20 @@ impl Species for App {
+             log::error!("Failed to mallopt(M_DECAY_TIME): {errno}");
+         }
+ 
+-        // Set the cpuset policy and panic on failure
++        // Set the cpuset policy. Legacy kernels may not support cpusets;
++        // log and continue instead of aborting the zygote child.
+         if sys::android::cpusets_enabled() {
+-            sys::android::set_cpuset_policy(0, sys::android::SchedPolicy::Default).unwrap();
++            if let Err(err) = sys::android::set_cpuset_policy(0, sys::android::SchedPolicy::Default) {
++                log::error!("Failed to set cpuset policy: {err}");
++            }
+         }
+ 
+-        // Set the scheduling policy and panic on failure.  Must be called
+-        // before losing the permission to set scheduler policy.
+-        sys::android::set_sched_policy(0, sys::android::SchedPolicy::Default).unwrap();
++        // Set the scheduling policy. Must be called before losing the
++        // permission to set scheduler policy. Log and continue on failure
++        // instead of aborting on legacy kernels.
++        if let Err(err) = sys::android::set_sched_policy(0, sys::android::SchedPolicy::Default) {
++            log::error!("Failed to set scheduler policy: {err}");
++        }
+ 
+         // We are going to lose the permission to set scheduler policy during
+         // the specialization, so make sure that we don't cache the fd of
+-- 
+2.43.0

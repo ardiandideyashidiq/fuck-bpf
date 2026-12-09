@@ -1,0 +1,36 @@
+From 488970a5e2d1539dfb8047cef4606cee415d82da Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:23:51 +0000
+Subject: [PATCH] netd: do not restart zygote when netd restarts
+
+netd onrestart hook restarts zygote so the framework rebinds after mainline netd module updates. zygote onrestart restarts netd, so on legacy BPF-less kernels where netd restarts during boot the two hooks feed each other in an endless ping-pong that prevents boot completion. ConnectivityService rebinds via binder death recipients anyway, so drop the zygote restarts.
+
+Ported from treble_restlessos personal system_netd 0003, adapted to this base where the onrestart lines sit at the top of the service block.
+
+Change-Id: I6bc2853f1d0cce082a691cf73cacc64ab4bf277d
+---
+ server/netd.rc | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/server/netd.rc b/server/netd.rc
+index d564c0e2..073b815a 100644
+--- a/server/netd.rc
++++ b/server/netd.rc
+@@ -8,8 +8,13 @@ service netd /system/bin/netd
+     socket dnsproxyd stream 0660 root inet
+     socket mdns stream 0660 root system
+     socket fwmarkd stream 0660 root inet
+-    onrestart restart zygote
+-    onrestart restart zygote_secondary
++    # Upstream restarts zygote whenever netd restarts so the framework rebinds
++    # after mainline module updates. On legacy BPF-less kernels netd can
++    # restart during boot, and zygote's own onrestart restarts netd -- the
++    # two hooks feed each other and produce an endless zygote/netd restart
++    # ping-pong that prevents boot completion (watchdog eventually resets the
++    # device). ConnectivityService rebinds to netd via binder death
++    # recipients anyway, so the zygote kill is unnecessary here.
+     # b/121354779: netd itself is not updatable, but on startup it dlopen()s the resolver library
+     # from the DNS resolver APEX. Mark it as updatable so init won't start it until all APEX
+     # packages are ready.
+-- 
+2.43.0
