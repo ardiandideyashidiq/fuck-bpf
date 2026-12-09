@@ -1,24 +1,29 @@
-From 6aac5dfaebffb033f03dfc20e2255f1608970656 Mon Sep 17 00:00:00 2001
+From c8defb54fc2c0852e268d8bd4964d7ceee4edec4 Mon Sep 17 00:00:00 2001
 From: Pierre-Hugues Husson <phh@phh.me>
 Date: Tue, 7 May 2024 22:44:25 +0000
 Subject: [PATCH] Dont abort if the DnsHelper failed to init on BPF-less kernel
 
+Regenerated against current AOSP: resolveIsUidNetworkingBlockedFn() no longer exists; ADnsHelper_init() failure is now inlined in the DnsProxyListener constructor as `if (ADnsHelper_init()) abort();`. Log the failure and continue instead of aborting, matching the original intent on BPF-less kernels.
+
+Change-Id: I684fbff04bf56efcd736086ee3dee4d327da1e39
 ---
- DnsProxyListener.cpp | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ DnsProxyListener.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/DnsProxyListener.cpp b/DnsProxyListener.cpp
-index 7987510..5ae9693 100644
+index f55d2c5d..350f8e3c 100644
 --- a/DnsProxyListener.cpp
 +++ b/DnsProxyListener.cpp
-@@ -710,7 +710,7 @@ IsUidBlockedFn resolveIsUidNetworkingBlockedFn() {
-         // On S/Sv2 this can fail if tethering apex is too old, ignore it.
-         if (ret == -EOPNOTSUPP && !isAtLeastT()) return nullptr;
-         LOG(ERROR) << __func__ << ": ADnsHelper_init failed " << strerror(-ret);
--        abort();
-+        return nullptr;
-     }
+@@ -717,7 +717,9 @@ DnsProxyListener::DnsProxyListener() : FrameworkListener(SOCKET_NAME) {
+     mGetDnsNetIdCommand = std::make_unique<GetDnsNetIdCommand>();
+     registerCmd(mGetDnsNetIdCommand.get());
  
-     // Related BPF maps were only mainlined from T.
+-    if (ADnsHelper_init()) abort();
++    if (ADnsHelper_init()) {
++        LOG(ERROR) << __func__ << ": ADnsHelper_init failed";
++    }
+ }
+ 
+ void DnsProxyListener::Handler::spawn() {
 -- 
-2.54.0
+2.43.0

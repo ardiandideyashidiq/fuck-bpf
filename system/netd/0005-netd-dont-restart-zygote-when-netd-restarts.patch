@@ -1,4 +1,4 @@
-From 488970a5e2d1539dfb8047cef4606cee415d82da Mon Sep 17 00:00:00 2001
+From c87e8ef6a08e1136f6e2cddeb8c9d83fb558ca34 Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 17:23:51 +0000
 Subject: [PATCH] netd: do not restart zygote when netd restarts
@@ -13,13 +13,13 @@ Change-Id: I6bc2853f1d0cce082a691cf73cacc64ab4bf277d
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/server/netd.rc b/server/netd.rc
-index d564c0e2..073b815a 100644
+index 38f7cd4c..e25e5079 100644
 --- a/server/netd.rc
 +++ b/server/netd.rc
-@@ -8,8 +8,13 @@ service netd /system/bin/netd
-     socket dnsproxyd stream 0660 root inet
-     socket mdns stream 0660 root system
-     socket fwmarkd stream 0660 root inet
+@@ -29,8 +29,13 @@ service netd /system/bin/netd
+     # Mark it as updatable so init won't start it until all APEX packages are ready.
+     updatable
+     # for obvious reasons 'onrestart' doesn't apply to netd1shot above
 -    onrestart restart zygote
 -    onrestart restart zygote_secondary
 +    # Upstream restarts zygote whenever netd restarts so the framework rebinds
@@ -29,8 +29,8 @@ index d564c0e2..073b815a 100644
 +    # ping-pong that prevents boot completion (watchdog eventually resets the
 +    # device). ConnectivityService rebinds to netd via binder death
 +    # recipients anyway, so the zygote kill is unnecessary here.
-     # b/121354779: netd itself is not updatable, but on startup it dlopen()s the resolver library
-     # from the DNS resolver APEX. Mark it as updatable so init won't start it until all APEX
-     # packages are ready.
+ 
+ # Moved from external/android-clat/vendor-464xlat.rc. Since
+ # clatd is modularized and shipped in apex, migrate the
 -- 
 2.43.0

@@ -1,4 +1,4 @@
-From 4e3d790dae269fd5c431109c732f477216526e21 Mon Sep 17 00:00:00 2001
+From 2a56f139394d19bfb82fdd5c389afa021d3388fa Mon Sep 17 00:00:00 2001
 From: OpenCode <opencode@example.com>
 Date: Wed, 9 Dec 2026 17:24:07 +0000
 Subject: [PATCH] zygote: do not abort the native app zygote child when cgroup
@@ -8,36 +8,59 @@ set_cpuset_policy and set_sched_policy were unwrapped in the native app zygote c
 
 Ported from treble_restlessos personal system_zygote 0001, adapted to this base: cap_within_bound already returns bool here and there is no cgroup::create call in this function yet, so only the policy-setting unwraps are ported.
 
-Change-Id: I005b827172cf708547620fa722d4cf5dd3cf78a1
+Regenerated against current AOSP: the policy calls now take a computed SchedPolicy and end in .expect(), and a cgroup::create().expect() was added above them. Softening all three so specialization is not aborted on legacy kernels.
+
+Change-Id: I8b5311aa4cb758468057bedb0ba39765ef188ee5
 ---
- zygote/src/species/android_native.rs | 16 +++++++++++-----
- 1 file changed, 11 insertions(+), 5 deletions(-)
+ zygote/src/species/android_native.rs | 27 ++++++++++++++++++---------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
 
 diff --git a/zygote/src/species/android_native.rs b/zygote/src/species/android_native.rs
-index 182d3f8..a4efb0c 100644
+index 06ac21d..d522168 100644
 --- a/zygote/src/species/android_native.rs
 +++ b/zygote/src/species/android_native.rs
-@@ -230,14 +230,20 @@ impl Species for App {
+@@ -296,13 +296,16 @@ impl Species for App {
              log::error!("Failed to mallopt(M_DECAY_TIME): {errno}");
          }
+ 
+-        // Create a cgroup for the process
++        // Create a cgroup for the process. Legacy kernels may not support
++        // the expected cgroup setup; log and continue instead of aborting
++        // the zygote child.
+         if sys::getuid() == 0 {
+-            cgroup::create(
++            if let Err(err) = cgroup::create(
+                 spawn_params.uid.expect("No UID specified").try_into().expect("Invalid UID"),
+                 sys::getpid(),
+-            )
+-            .expect("Unable to create cgroup for process");
++            ) {
++                log::error!("Failed to create cgroup for process: {err:?}");
++            }
+         }
+ 
+         let policy = if let SpawnPayload::AndroidNative { top_app, .. } = spawn_payload {
+@@ -315,14 +318,20 @@ impl Species for App {
+             SchedPolicy::Default
+         };
  
 -        // Set the cpuset policy and panic on failure
 +        // Set the cpuset policy. Legacy kernels may not support cpusets;
 +        // log and continue instead of aborting the zygote child.
-         if sys::android::cpusets_enabled() {
--            sys::android::set_cpuset_policy(0, sys::android::SchedPolicy::Default).unwrap();
-+            if let Err(err) = sys::android::set_cpuset_policy(0, sys::android::SchedPolicy::Default) {
+         if cpusets_enabled() {
+-            sys::android::set_cpuset_policy(0, policy).expect("Failed to set cpuset policy");
++            if let Err(err) = sys::android::set_cpuset_policy(0, policy) {
 +                log::error!("Failed to set cpuset policy: {err}");
 +            }
          }
  
 -        // Set the scheduling policy and panic on failure.  Must be called
 -        // before losing the permission to set scheduler policy.
--        sys::android::set_sched_policy(0, sys::android::SchedPolicy::Default).unwrap();
+-        sys::android::set_sched_policy(0, policy).expect("Failed to set scheduler policy");
 +        // Set the scheduling policy. Must be called before losing the
 +        // permission to set scheduler policy. Log and continue on failure
 +        // instead of aborting on legacy kernels.
-+        if let Err(err) = sys::android::set_sched_policy(0, sys::android::SchedPolicy::Default) {
++        if let Err(err) = sys::android::set_sched_policy(0, policy) {
 +            log::error!("Failed to set scheduler policy: {err}");
 +        }
  

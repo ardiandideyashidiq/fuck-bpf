@@ -1,4 +1,4 @@
-From 951ed9701694f640fd0ca9da981effce7cadede5 Mon Sep 17 00:00:00 2001
+From c51f77d255e61a8b89ad37a6e39e4c598f5cdd9d Mon Sep 17 00:00:00 2001
 From: Pierre-Hugues Husson <phh@phh.me>
 Date: Wed, 26 Oct 2022 18:13:56 -0400
 Subject: [PATCH 2/2] Don't abort in case of cgroup/bpf setup fail, since some
@@ -9,10 +9,10 @@ Subject: [PATCH 2/2] Don't abort in case of cgroup/bpf setup fail, since some
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/server/main.cpp b/server/main.cpp
-index d27fd76..b2f98c4 100644
+index be9a1d03..e84899e4 100644
 --- a/server/main.cpp
 +++ b/server/main.cpp
-@@ -142,7 +142,7 @@ int main() {
+@@ -147,7 +147,7 @@ int main(const int argc, const char* argv[]) {
  
      if (libnetd_updatable_init(cg2_path.c_str())) {
          ALOGE("libnetd_updatable_init failed");
@@ -22,4 +22,4 @@ index d27fd76..b2f98c4 100644
      gLog.info("libnetd_updatable_init success");
  
 -- 
-2.54.0
+2.43.0
