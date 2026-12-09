@@ -1,0 +1,55 @@
+From deaf4ee7a99d14c92a227cb60cb050e1dea34914 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:24:55 +0000
+Subject: [PATCH] Ignore cgroup creation errors
+
+For old kernels who do not have those modern cgroups: createProcessGroup failure in zygote specialization was fatal (fail_fn), and ProcessList threw AssertionError for any errno other than ESRCH. Log and continue instead so apps can still fork on legacy kernels.
+
+Ported from treble_restlessos trebledroid frameworks_base 0037 (PHH), adapted to this base.
+
+Change-Id: Icf4ce3b8a47c194439d4c03fa05ce14bf05f1d80
+---
+ core/jni/com_android_internal_os_Zygote.cpp              | 2 ++
+ .../core/java/com/android/server/am/ProcessList.java     | 9 ++-------
+ 2 files changed, 4 insertions(+), 7 deletions(-)
+
+diff --git a/core/jni/com_android_internal_os_Zygote.cpp b/core/jni/com_android_internal_os_Zygote.cpp
+index a92c6c8718ee..a5ecd9fa97a1 100644
+--- a/core/jni/com_android_internal_os_Zygote.cpp
++++ b/core/jni/com_android_internal_os_Zygote.cpp
+@@ -1969,10 +1969,12 @@ static void SpecializeCommon(JNIEnv* env, uid_t uid, gid_t gid, jintArray gids,
+     if (getuid() == 0) {
+         const int rc = createProcessGroup(uid, getpid());
+         if (rc != 0) {
++#if 0
+             fail_fn(rc == -EROFS ? CREATE_ERROR("createProcessGroup failed, kernel missing "
+                                                 "CONFIG_CGROUP_CPUACCT?")
+                                  : CREATE_ERROR("createProcessGroup(%d, %d) failed: %s", uid,
+                                                 /* pid= */ 0, strerror(-rc)));
++#endif
+         }
+ 
+         if (is_system_server && UsePerAppMemcg()) {
+diff --git a/services/core/java/com/android/server/am/ProcessList.java b/services/core/java/com/android/server/am/ProcessList.java
+index a421ee65fcfd..119343045ac4 100644
+--- a/services/core/java/com/android/server/am/ProcessList.java
++++ b/services/core/java/com/android/server/am/ProcessList.java
+@@ -2617,14 +2617,9 @@ public final class ProcessList implements ProcessStateController.ProcessLruUpdat
+                         // If we're not told to skip the process group creation, go create it.
+                         final int res = Process.createProcessGroup(uid, startResult.pid);
+                         if (res < 0) {
+-                            if (res == -OsConstants.ESRCH) {
+-                                Slog.e(ActivityManagerService.TAG,
+-                                        "Unable to create process group for "
+-                                        + app.processName + " (" + startResult.pid + ")");
+-                            } else {
+-                                throw new AssertionError("Unable to create process group for "
++                            Slog.e(ActivityManagerService.TAG,
++                                    "Unable to create process group for "
+                                     + app.processName + " (" + startResult.pid + ")");
+-                            }
+                         } else {
+                             app.mProcessGroupCreated = true;
+                         }
+-- 
+2.43.0
