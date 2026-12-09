@@ -1,0 +1,43 @@
+From ac9e4a259b9d8c813a0e3f56081cf45e853ba2a8 Mon Sep 17 00:00:00 2001
+From: OpenCode <opencode@example.com>
+Date: Wed, 9 Dec 2026 17:22:51 +0000
+Subject: [PATCH] Stall GpuWork on kernels without gpu_work_period tracepoint
+
+Some legacy kernels do not expose the power/gpu_work_period tracepoint needed by GpuWork; attaching fails and the abort crash-loops gpuservice. Check for the tracepoint after the initial 30s sleep and stall the init thread if absent, so gpuservice stays alive degraded.
+
+Ported from treble_restlessos personal frameworks_native 0003, GpuWork part only: the SurfaceFlinger persist.sys.phh.* hunks in that patch toggle treble-app features and depend on a patch not in this series.
+
+Change-Id: I7fec9d73f25fd130073329f97372557151fd8636
+---
+ services/gpuservice/gpuwork/GpuWork.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/services/gpuservice/gpuwork/GpuWork.cpp b/services/gpuservice/gpuwork/GpuWork.cpp
+index ccd5f3690e..4badf8265e 100644
+--- a/services/gpuservice/gpuwork/GpuWork.cpp
++++ b/services/gpuservice/gpuwork/GpuWork.cpp
+@@ -26,6 +26,7 @@
+ #include <libbpf.h>
+ #include <log/log.h>
+ #include <random>
++#include <sys/stat.h>
+ #include <stats_event.h>
+ #include <statslog_gpustats.h>
+ #include <unistd.h>
+@@ -120,6 +121,14 @@ void GpuWork::initialize() {
+     // Workaround b/347947040 by allowing time for statsd / bpf setup.
+     std::this_thread::sleep_for(std::chrono::seconds(30));
+ 
++    // If the gpu_work_period tracepoint does not exist (e.g. older/GSI kernels),
++    // stall this thread forever to prevent gpuservice from crash-looping.
++    struct stat sb;
++    if (stat("/sys/kernel/tracing/events/power/gpu_work_period", &sb) != 0) {
++        ALOGI("gpu_work_period tracepoint not found, stalling");
++        while (true) sleep(1);
++    }
++
+     // Make sure BPF programs are loaded.
+     bpf::waitForProgsLoaded();
+ 
+-- 
+2.43.0
