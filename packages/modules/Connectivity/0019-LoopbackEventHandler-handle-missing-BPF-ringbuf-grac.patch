@@ -1,0 +1,36 @@
+From 0e7087b2e3c0c33fe1a59ab8723b6fb1991be597 Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Thu, 10 Dec 2026 05:25:44 +0000
+Subject: [PATCH] LoopbackEventHandler: handle missing BPF ringbuf gracefully
+
+---
+ .../native/libs/libeventpolling/LoopbackEventHandler.cpp    | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/service/native/libs/libeventpolling/LoopbackEventHandler.cpp b/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
+index 942bbf6..5358dff 100644
+--- a/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
++++ b/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "libeventpolling/LoopbackEventHandler.h"
+ 
++#include <unistd.h>
+ #include <memory>
+ 
+ #include <bpf/BpfRingbuf.h>
+@@ -53,6 +54,11 @@ bpf::RingbufEventPoller<LoopbackAccessEvent> *
+ LoopbackEventHandler::GetPoller() {
+     static bpf::RingbufEventPoller<LoopbackAccessEvent> *const sPoller =
+         []() -> bpf::RingbufEventPoller<LoopbackAccessEvent> * {
++        if (!bpf::isAtLeastKernelVersion(5, 8, 0) ||
++            access(LOOPBACK_ACCESS_RINGBUF_NETD_PATH, F_OK) != 0) {
++            ALOGW("Loopback access BPF ringbuf unavailable, disabling handler");
++            return nullptr;
++        }
+         auto rb = std::make_unique<BpfRingbuf<LoopbackAccessEvent>>(
+             LOOPBACK_ACCESS_RINGBUF_NETD_PATH);
+ 
+-- 
+2.43.0
+
