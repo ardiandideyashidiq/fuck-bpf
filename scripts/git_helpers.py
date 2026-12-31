@@ -4,6 +4,9 @@ from pathlib import Path
 
 from scripts import SCRIPT_DIR
 
+_PATCH_FILE_ID_CACHE: dict[tuple[str, int, int], str | None] = {}
+_REPO_PATCH_IDS_CACHE: dict[tuple[str, int], tuple[str, frozenset[str]]] = {}
+
 
 def git(
     *args: str,
@@ -29,10 +32,92 @@ def git(
 
 
 def patch_id_for_file(patch: Path) -> str | None:
-    result = git("patch-id", "--stable", cwd=Path.cwd(), capture=True, check=False, input_text=patch.read_text())
+    try:
+        st = patch.stat()
+    except OSError:
+        return None
+    cache_key = (str(patch), st.st_mtime_ns, st.st_size)
+    if cache_key in _PATCH_FILE_ID_CACHE:
+        return _PATCH_FILE_ID_CACHE[cache_key]
+
+    try:
+        text = patch.read_text(errors="replace")
+    except OSError:
+        _PATCH_FILE_ID_CACHE[cache_key] = None
+        return None
+
+    result = git("patch-id", "--stable", cwd=Path.cwd(), capture=True, check=False, input_text=text)
+    if result.returncode != 0:
+        _PATCH_FILE_ID_CACHE[cache_key] = None
+        return None
+    pid = result.stdout.strip().split()[0] if result.stdout.strip() else None
+    _PATCH_FILE_ID_CACHE[cache_key] = pid
+    return pid
+
+
+def _head_sha(repo_dir: str) -> str | None:
+    result = git("rev-parse", "HEAD", cwd=Path.cwd() / repo_dir, capture=True, check=False)
     if result.returncode != 0:
         return None
-    return result.stdout.strip().split()[0] if result.stdout.strip() else None
+    return result.stdout.strip() or None
+
+
+def _compute_patch_ids(repo_path: Path, log_args: list[str]) -> frozenset[str]:
+    log_proc = subprocess.run(
+        ["git", "log", *log_args, "-p", "--format=commit %H"],
+        cwd=repo_path,
+        capture_output=True,
+        check=False,
+    )
+    if log_proc.returncode != 0 or not log_proc.stdout:
+        return frozenset()
+
+    pid_proc = subprocess.run(
+        ["git", "patch-id", "--stable"],
+        cwd=repo_path,
+        input=log_proc.stdout,
+        capture_output=True,
+        check=False,
+    )
+    if pid_proc.returncode != 0:
+        return frozenset()
+
+    return frozenset(
+        parts[0] for line in pid_proc.stdout.decode(errors="replace").splitlines() if (parts := line.split())
+    )
+
+
+def repo_patch_ids(repo_dir: str, max_count: int = 200) -> frozenset[str]:
+    """Batch-compute stable patch-ids for the last `max_count` commits.
+
+    Runs a single `git log -p` piped into a single `git patch-id --stable`
+    process instead of spawning two subprocesses per commit. When HEAD advances
+    linearly (e.g. after applying a patch in the same series), only the new
+    commits in `prev_head..HEAD` are hashed and merged into the cache.
+    """
+    repo_path = Path.cwd() / repo_dir
+    if not repo_path.is_dir():
+        return frozenset()
+    head = _head_sha(repo_dir)
+    if not head:
+        return frozenset()
+
+    cache_key = (str(repo_path.resolve()), max_count)
+    cached = _REPO_PATCH_IDS_CACHE.get(cache_key)
+    if cached is not None:
+        prev_head, prev_ids = cached
+        if prev_head == head:
+            return prev_ids
+        is_anc = git("merge-base", "--is-ancestor", prev_head, head, cwd=repo_path, capture=True, check=False)
+        if is_anc.returncode == 0:
+            delta_ids = _compute_patch_ids(repo_path, [f"{prev_head}..{head}"])
+            merged = prev_ids | delta_ids
+            _REPO_PATCH_IDS_CACHE[cache_key] = (head, merged)
+            return merged
+
+    ids = _compute_patch_ids(repo_path, [f"-n{max_count}", head])
+    _REPO_PATCH_IDS_CACHE[cache_key] = (head, ids)
+    return ids
 
 
 @cache
@@ -67,19 +152,12 @@ def is_series_patch_in_repo(repo_dir: str, series_dir: str, commit: str) -> bool
 
 
 def is_patch_applied(repo_dir: str, patch: Path, series_dir: str) -> bool:
-    result = git("apply", "--reverse", "--check", str(patch), cwd=Path.cwd() / repo_dir, capture=True, check=False)
+    repo_path = Path.cwd() / repo_dir
+    result = git("apply", "--reverse", "--check", str(patch), cwd=repo_path, capture=True, check=False)
     if result.returncode == 0:
         return True
-    revs_result = git("rev-list", "--max-count=200", "HEAD", cwd=Path.cwd() / repo_dir, capture=True, check=False)
-    if revs_result.returncode != 0:
+    patch_pid = patch_id_for_file(patch)
+    if not patch_pid:
         return False
-    # Scan for an exact patch-id match first, then decide. Walking from HEAD
-    # and bailing out on the first foreign commit rejects a patch that *is*
-    # present whenever a later commit touches the same files, or whenever a
-    # series commit no longer reproduces its patch-id byte-for-byte (an edited
-    # patch file, a rebased or reformatted commit). In both cases the patch is
-    # already in the tree and must not be applied a second time.
-    for commit in revs_result.stdout.strip().split():
-        if is_patch_in_commit(repo_dir, patch, commit):
-            return True
-    return False
+    # Fast batched lookup against the last 200 commits.
+    return patch_pid in repo_patch_ids(repo_dir, max_count=200)

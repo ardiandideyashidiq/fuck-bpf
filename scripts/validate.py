@@ -9,9 +9,9 @@ from pathlib import Path
 # the `scripts` package would not be importable.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts import MANIFEST_NAME, SCRIPT_DIR, reporting
+from scripts import SCRIPT_DIR, reporting
+from scripts.core import run_series_steps
 from scripts.git_helpers import git
-from scripts.manifest import run_manifest_series
 
 
 def main() -> int:
@@ -40,31 +40,16 @@ def main() -> int:
 
         tmpdir = tempfile.mkdtemp(prefix="fuck-bpf-validate-")
         try:
-            git("worktree", "add", tmpdir, "HEAD", cwd=series_path)
-            series_ok = True
-
-            manifest = SCRIPT_DIR / series_dir / MANIFEST_NAME
-            if manifest.exists():
-                series_ok = run_manifest_series(series_dir, tmpdir, "dry-run")
-            else:
-                for patch in sorted(patch_dir.glob("*.patch")):
-                    result = git("apply", "--reverse", "--check", str(patch), cwd=tmpdir, check=False)
-                    if result.returncode == 0:
-                        continue
-
-                    result = git("am", "-3", str(patch), cwd=tmpdir, check=False)
-                    if result.returncode != 0:
-                        reporting.print_line(f"[bold red]\u2717[/] Series failed: {series_dir}")
-                        git("am", "--abort", cwd=tmpdir, check=False)
-                        exit_code = 1
-                        series_ok = False
-                        break
-
+            git("worktree", "add", "--detach", tmpdir, "HEAD", cwd=Path(series_path))
+            series_ok = run_series_steps(series_dir, tmpdir, "dry-run")
             if series_ok:
                 reporting.print_line(f"[bold green]\u2713[/] Series applies cleanly: {series_dir}")
-
+            else:
+                reporting.print_line(f"[bold red]\u2717[/] Series failed: {series_dir}")
+                git("am", "--abort", cwd=Path(tmpdir), check=False)
+                exit_code = 1
         finally:
-            git("worktree", "remove", "--force", tmpdir, cwd=series_path, check=False)
+            git("worktree", "remove", "--force", tmpdir, cwd=Path(series_path), check=False)
             shutil.rmtree(tmpdir, ignore_errors=True)
 
     return exit_code

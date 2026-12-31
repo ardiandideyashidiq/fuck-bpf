@@ -12,9 +12,6 @@ dependencies = ["rich>=13.0"]
 [project.scripts]
 fuck-bpf = "scripts.rich_cli:run"
 
-[project.optional-dependencies]
-dev = ["pytest"]
-
 [tool.setuptools]
 packages = ["scripts"]
 py-modules = ["apply"]

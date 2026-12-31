@@ -55,7 +55,7 @@ def dry_run_series(series_dir: str) -> bool:
     tmpdir = Path(tempfile.mkdtemp(prefix="fuck-bpf-dry-run-"))
     target_repo = Path.cwd() / series_dir
     try:
-        git("worktree", "add", str(tmpdir), "HEAD", cwd=target_repo, capture=False)
+        git("worktree", "add", "--detach", str(tmpdir), "HEAD", cwd=target_repo, capture=False)
         result = run_series_steps(series_dir, str(tmpdir), "dry-run")
         if not result:
             git("am", "--abort", cwd=tmpdir, check=False, capture=False)
@@ -79,6 +79,14 @@ def verify_series(series_dir: str) -> int:
     if result.returncode == 0:
         logger.error("git am still in progress")
         return 1
+    rebase_apply = git("rev-parse", "--git-path", "rebase-apply", cwd=repo, check=False)
+    if rebase_apply.returncode == 0 and rebase_apply.stdout.strip():
+        ra_path = Path(rebase_apply.stdout.strip())
+        if not ra_path.is_absolute():
+            ra_path = repo / ra_path
+        if ra_path.exists():
+            logger.error("git am still in progress")
+            return 1
     logger.info("git am clean")
     return 0
 

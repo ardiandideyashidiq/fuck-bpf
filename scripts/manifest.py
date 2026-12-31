@@ -5,6 +5,7 @@ from pathlib import Path
 
 from scripts import MANIFEST_NAME, SCRIPT_DIR, reporting
 from scripts.git_helpers import git, is_patch_applied
+from scripts.patch_engine import apply_patch_smart, is_patch_change_already_present
 
 logger = logging.getLogger("fuck-bpf")
 
@@ -59,79 +60,8 @@ def mark_unreached(patch_rel: str) -> None:
 
 
 def _patch_change_already_present(repo_dir: str, patch: Path) -> bool:
-    """True only if every hunk's post-image is present *in context*.
-
-    The previous check -- "all added lines occur somewhere in the file, or
-    all removed lines are absent" -- misclassified stale patches as already
-    applied whenever an added line happened to exist elsewhere in the file
-    (e.g. the same kernel_config string in another vintf matrix block), so
-    `git am` skipped them silently and the change was lost.
-
-    Instead, reconstruct each hunk's post-image (context + added lines, in
-    order) and require it as a contiguous run in the target file. That is
-    weaker than `git apply --reverse --check` (already tried by the caller:
-    it tolerates the removed lines being gone even if surrounding context
-    has since drifted elsewhere in the hunk), but far stronger than a
-    whole-file substring test. False negatives here just mean "needs
-    regeneration", which is the safe failure mode.
-    """
-    try:
-        text = patch.read_text()
-    except OSError:
-        return False
-    current_file = None
-    deleted: set[str] = set()
-    hunks: dict[str, list[list[str]]] = {}
-    current_hunk: list[str] | None = None
-    for line in text.splitlines():
-        if line.startswith("diff --git "):
-            parts = line.split()
-            if len(parts) >= 3 and parts[2].startswith("a/"):
-                current_file = parts[2][2:]
-            current_hunk = None
-            continue
-        if line.startswith("+++ "):
-            target = line[4:].strip()
-            if target == "/dev/null" and current_file is not None:
-                deleted.add(current_file)
-                hunks.pop(current_file, None)
-                current_file = None
-                current_hunk = None
-            elif target.startswith("b/"):
-                current_file = target[2:]
-                hunks.setdefault(current_file, [])
-                current_hunk = None
-            continue
-        if current_file is None:
-            continue
-        if line.startswith("@@"):
-            current_hunk = []
-            hunks[current_file].append(current_hunk)
-        elif current_hunk is not None and line.startswith(" "):
-            current_hunk.append(line[1:])
-        elif current_hunk is not None and line.startswith("+"):
-            current_hunk.append(line[1:])
-        elif line.startswith("\\"):
-            continue
-    for filepath, file_hunks in hunks.items():
-        target = Path(repo_dir) / filepath
-        if filepath in deleted:
-            if target.exists():
-                return False
-            continue
-        if not target.exists():
-            return False
-        try:
-            content_lines = target.read_text().splitlines()
-        except OSError:
-            return False
-        for hunk in file_hunks:
-            if not hunk:
-                continue
-            width = len(hunk)
-            if not any(content_lines[i : i + width] == hunk for i in range(len(content_lines) - width + 1)):
-                return False
-    return True
+    """True only if every hunk's post-image is present *in context*."""
+    return is_patch_change_already_present(repo_dir, patch)
 
 
 def print_failures() -> int:
@@ -215,29 +145,26 @@ def run_patch_on_repo(series_dir: str, repo_dir: str, patch_name: str, mode: str
             record_patch_result(series_dir, "skipped", patch_rel)
         return True
 
-    head_before = git("rev-parse", "HEAD", cwd=Path(repo_dir), check=False).stdout.strip()
-    result = git("am", "-3", str(patch), cwd=Path(repo_dir), check=False, capture=False)
-    if result.returncode == 0:
-        # git am exits 0 with "No changes -- Patch already applied" when the
-        # 3-way merge resolves to the current content. Nothing was committed,
-        # so this is a duplicate, not an apply: saying "Applied" claimed work
-        # that never happened and hid that the patch is already in the tree.
-        head_after = git("rev-parse", "HEAD", cwd=Path(repo_dir), check=False).stdout.strip()
-        if head_after == head_before:
+    outcome = apply_patch_smart(repo_dir, patch)
+    if outcome.ok:
+        if outcome.duplicate:
             if mode != "probe":
                 logger.info("Skipping duplicate patch: %s", patch_rel)
                 mark_skipped(patch_rel)
                 record_patch_result(series_dir, "skipped", patch_rel)
             return True
+
+        strategy_note = ""
+        if outcome.strategy != "am-3way":
+            strategy_note = f" ({outcome.strategy}: {outcome.detail})" if outcome.detail else f" ({outcome.strategy})"
         if mode == "apply":
-            logger.info("Applied patch: %s", patch_rel)
+            logger.info("Applied patch%s: %s", strategy_note, patch_rel)
         elif mode == "dry-run":
-            logger.info("Would apply patch: %s", patch_rel)
+            logger.info("Would apply patch%s: %s", strategy_note, patch_rel)
         if mode != "probe":
             record_patch_result(series_dir, "applied", patch_rel)
         return True
 
-    git("am", "--abort", cwd=Path(repo_dir), check=False, capture=False)
     if mode != "probe":
         check = git("apply", "--check", str(patch), cwd=Path(repo_dir), capture=True, check=False)
         not_needed = False
@@ -253,8 +180,7 @@ def run_patch_on_repo(series_dir: str, repo_dir: str, patch_name: str, mode: str
             mark_not_needed(patch_rel)
             record_patch_result(series_dir, "not_needed", patch_rel)
             # Not needed is a normal outcome, not a break: carrying on is what
-            # lets the rest of the series land. Reporting it stops the series
-            # and marked every later patch as unreached.
+            # lets the rest of the series land.
             return True
         mark_failed(patch_rel)
         record_patch_result(series_dir, "failed", patch_rel)
@@ -274,7 +200,7 @@ def run_patch_sequence(series_dir: str, repo_dir: str, mode: str, *patch_names: 
 def probe_option(series_dir: str, repo_dir: str, *patch_names: str) -> bool:
     tmpdir = Path(tempfile.mkdtemp(prefix="fuck-bpf-option-"))
     try:
-        git("worktree", "add", str(tmpdir), "HEAD", cwd=Path(repo_dir), capture=False)
+        git("worktree", "add", "--detach", str(tmpdir), "HEAD", cwd=Path(repo_dir), capture=False)
         result = run_patch_sequence(series_dir, str(tmpdir), "probe", *patch_names)
         if not result:
             git("am", "--abort", cwd=tmpdir, check=False, capture=False)

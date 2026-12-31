@@ -1,0 +1,28 @@
+From ee4cc5e2655175c90cb3fa79fd7f7fb85914d3ff Mon Sep 17 00:00:00 2001
+From: Pierre-Hugues Husson <phh@phh.me>
+Date: Thu, 17 Oct 2024 06:59:48 -0400
+Subject: [PATCH] NetworkStatsService: avoid crashing when readNetworkStatsDetail fails
+
+Trimmed from axion-bp4a's "Additional bpf prevent-crash" patch:
+- Dropped BpfNetMapsUtils.java hunk (superseded by 0009).
+- Dropped BpfNetMaps.java hunk (already handled in 0002 using TRAFFIC_PERMISSION_INTERNET).
+---
+ .../src/com/android/server/net/NetworkStatsService.java        | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
+index c82955f44f..7f56210b5c 100644
+--- a/service-t/src/com/android/server/net/NetworkStatsService.java
++++ b/service-t/src/com/android/server/net/NetworkStatsService.java
+@@ -3277,7 +3277,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+         try {
+             return mStatsFactory.readNetworkStatsDetail(uid, ifaces, tag);
+         } catch (IOException e) {
+-            throw new IllegalStateException(e);
++            android.util.Log.e("NetworkStatsService", "Failed grabbing network stats");
++            return new NetworkStats(1, 0);
+         }
+     }
+ 
+-- 
+2.54.0

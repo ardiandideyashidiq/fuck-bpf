@@ -55,4 +55,3 @@ index a07c81ea67..5b60f1bde8 100644
  void BLASTBufferQueue::update(const sp<SurfaceControl>& surface, uint32_t width, uint32_t height,
 -- 
 2.43.0
-
