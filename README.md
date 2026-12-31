@@ -1,124 +1,56 @@
-# Fuck-BPF aka Android 16 QPR2 BPF Reverts to support <= 4.19 kernels
+# Fuck-BPF
 
-![GitHub Stars](https://img.shields.io/github/stars/techyminati/fuck-bpf?style=social)
-![Patches](https://img.shields.io/badge/Patches-41-brightgreen?logo=git)
+![Patches](https://img.shields.io/badge/Patches-78-brightgreen?logo=git)
+![Kernel](https://img.shields.io/badge/Kernel-4.4%20|%204.9%20|%204.14%20|%204.19-green.svg)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
-![Kernel Support](https://img.shields.io/badge/Kernel-4.4%20|%204.9%20|%204.14%20|%204.19-green.svg)
 
-## Overview
+`git am` patch series that relaxes Android 16/17 BPF and cgroup v2 requirements so devices on legacy kernels (`<= 4.19`) can boot.
 
-This repository contains patches to revert "Bpf Requirements" in AOSP to enable legacy kernels devices (<=  4.19) boot Android 16 QPR2.
+## Install / Run
 
-## Background
+Clone this repo into the root of your AOSP tree, then run from the AOSP root with **`uv run`** or install globally with **`uv tool install`**:
 
-With the release of Android 16 QPR2, Google introduced strict BPF requirements that prevent booting on kernels older than version 5.4. This change rendered numerous devices unable to run Android 16 QPR2, particularly affecting:
+```bash
+# Run directly with uv
+uv run --project fuck-bpf fuck-bpf --mb
 
-- Devices with kernel 4.19 and older kver.
-
-Also, Many devices in the market lack publicly available kernel sources, making it impossible to backport BPF support or upgrade to newer/latest upstream, other than this, sometimes it's infeasible to upstream kernel source due to certain factors (like some oplus devices). The mandatory BPF requirements in Android 16 QPR2 created a hard compatibility barrier, causing boot failures & splash loop on these devices.
-
-## Solution
-
-This repository provides source-level reverts/patches that reverse the BPF requirements, allowing Android 16 QPR2 to boot on devices without full BPF support. The patches implement fallback mechanisms and remove hard dependencies on BPF functionality.
-
-## Current Status
-
-**Tested Configurations:**
-- **Kernel 4.19** - Android 16 QPR2 boots successfully
-- **Kernel 4.14** - Android 16 QPR2 boots successfully
-
-**Pending Testing:**
-- **Kernel 4.9** - Support added, but untested.
-- **Kernel 4.4** - Support added, but untested.
-
-**Supported Kernels:**
-Support has been added for all kernel versions: **4.4, 4.9, 4.14, and 4.19**. As of now, AOSP by default supports kver >=5.4 .
-
-**Important Notes:**
-- If you have tested on 4.9 or 4.4 kernels, please let us know your results!
-- Unfortunately, it's not possible to support kernels older than 4.4 at this time.
-- If you manage to make older kernels work, please submit a PR!
+# Or install as a CLI tool (run from AOSP root)
+uv tool install ./fuck-bpf
+fuck-bpf --mb
+```
 
 ## Usage
 
-### Use Auto Patch Script (Python)
-1. Clone this repo in root of your source tree
-2. Run command:
-```
-./fuck-bpf/apply.py --mb
-```
+| Command | Description |
+|---|---|
+| `fuck-bpf --mb` | Apply all patch series (skips already-applied diffs, resilient fallback strategies) |
+| `fuck-bpf --dry-run` | Preview apply/skip/regeneration status without mutating repos |
+| `fuck-bpf --verify` | Check target repos for clean worktrees and unfinished `git am` state |
+| `fuck-bpf --cleanup` | **Destructive:** abort `git am`, reset patched repos to recorded base, clean untracked files |
+| `fuck-bpf --log-format json` | Emit structured JSON logs for CI (`-v` verbose, `-q` warnings only) |
 
-`apply.py --mb` applies patches one by one and skips only patches whose diff is already present in the target tree. Patches that are stale, corrupt, or missing hunks fail with `Patch needs regeneration`.
-
-To preview what will happen without modifying the source tree, run:
-```
-./fuck-bpf/apply.py --dry-run
-```
-
-Dry-run reports whether each patch would apply cleanly, would be skipped as a duplicate, or needs regeneration.
-
-To verify that all target repos are clean after applying patches, run:
-```
-./fuck-bpf/apply.py --verify
-```
-
-Verify checks each target repo for a clean working tree and confirms that no `git am` session is still in progress.
-
-If you intentionally want destructive cleanup across target repos, run:
-```
-./fuck-bpf/apply.py --cleanup
-```
-
-Cleanup aborts any active `git am`, resets patched repos back to the recorded pre-apply base when available, and removes untracked and ignored files such as generated build outputs.
-
-Any missing or unknown mode now prints usage and exits non-zero instead of cleaning repos implicitly.
-
-You can also use structured JSON logging for CI:
-```
-./fuck-bpf/apply.py --log-format json --cleanup
-```
-
-To validate the patch series against a synced source tree, run:
-```bash
-FUCK_BPF_SOURCE_ROOT=/path/to/android/source python3 ./scripts/validate.py
-```
-
-This replays every patch series in temporary worktrees under the synced source tree and fails if any series no longer applies cleanly.
-
-The same validation is available in pre-commit when `FUCK_BPF_SOURCE_ROOT` is set.
+With `uv run`, replace `fuck-bpf` with `uv run --project fuck-bpf fuck-bpf`.
 
 ### Manual Application
-Patches can be applied manually to specific components:
 
 ```bash
-cd /path/to/android/source/component
-git am /path/to/this/repo/component/*.patch
+cd <aosp-component>
+git am <fuck-bpf>/<aosp-component>/*.patch
 ```
 
-### Prerequisites
+### Validation & Development
 
-- You have Android 16 QPR2 tree with proper blob patches
-- Basic knowledge of Git & Android build system
-- Common sense :D
+```bash
+# Replay all series in temporary worktrees against a synced AOSP checkout
+FUCK_BPF_SOURCE_ROOT=/path/to/aosp uv run python scripts/validate.py
 
+# Tests & lint
+uv run pytest
+uv run ruff check
+uv run ruff format --check
+```
 
-## Contributing
+## Credits & License
 
-Contributions are welcome. When submitting patches:
-
-1. Follow the existing patch naming convention (0001-description.patch)
-2. Ensure patches apply cleanly with `git am`
-3. Test on target hardware before submitting
-4. Include clear commit messages explaining the change
-
-## Credits
-
-* Patches in this repository are derived from work by multiple contributors, all credits goes to the original author of patches.
-* This repository is curated & maintained by [Aryan Sinha](https://github.com/techyminati)
-
-## License
-This repo is licensed under Apache License 2.0
-
-## Disclaimer
-
-These patches modify core Android system components. Use at your own risk. Thoroughly test on target hardware before deploying to release. 
+- Derived from [techyminati/fuck-bpf](https://github.com/techyminati/fuck-bpf), [cawilliamson/treble_restlessos](https://github.com/cawilliamson/treble_restlessos), and original patch authors.
+- Licensed under Apache License 2.0. Use at your own risk.
